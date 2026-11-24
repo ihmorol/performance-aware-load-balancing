@@ -1,0 +1,122 @@
+"""python -m experiments.analysis --results ../results [--stage main] [--out <dir>]
+
+Writes runs.csv, conditions.csv, comparisons.csv, overhead.csv, the figures,
+and report.md into --out (default: <results>/analysis). Reads only the ledger
+and each run's raw files.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import sys
+import time
+from pathlib import Path
+
+from experiments.analysis import (CLEAR, RULE_NAMES, comparisons, conditions, hypotheses, load_runs, overhead,
+                                  p95_table)
+from experiments.analysis import plots
+from experiments.orchestrate import IMPLEMENTATION
+from plb.config import git_commit
+
+
+def write_csv(path: Path, rows: list[dict]) -> None:
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def ms(value) -> str:
+    return "none" if value is None else f"{value:.1f}"
+
+
+def report(stage: str, results: Path, runs: list[dict], missing: list[str], condition_rows: list[dict],
+           comparison_rows: list[dict], verdicts: list[dict], overhead_rows: list[dict], figures: list[str]) -> str:
+    commits = sorted({run["commit"] for run in runs})
+    flagged = [run["run_id"] for run in runs if run["rate_flag"]]
+    short = [row for row in condition_rows if row["runs"] < 5]
+    lines = [f"# Analysis of the {stage} runs", "",
+             f"Generated {time.strftime('%Y-%m-%d %H:%M')} from `{results}` by commit "
+             f"{git_commit(IMPLEMENTATION)[:7]}. {len(runs)} runs in {len(condition_rows)} conditions."]
+    if stage != "main":
+        lines.append("These are not main runs, so nothing here is a result for the paper.")
+    lines += ["", "## Runs", "",
+              f"- Runs came from {len(commits)} commit(s): {', '.join(c[:7] for c in commits)}."
+              + (" More than one commit means the code changed between runs; check before using them." if len(commits) > 1 else ""),
+              f"- Conditions with fewer than 5 runs: {len(short)}"
+              + (" (" + "; ".join(f"scenario {r['scenario']}, {r['rate']:g} per s, {r['rule']}: {r['runs']}" for r in short) + ")" if short else "") + ".",
+              f"- Runs flagged for missing their planned rate (kept, as the plan says): {len(flagged)}"
+              + (" (" + ", ".join(flagged) + ")" if flagged else "") + ".",
+              f"- Runs left out because files are missing: {len(missing)}" + (" (" + "; ".join(missing) + ")" if missing else "") + ".",
+              "", "## Expected pattern", "",
+              "Rules for each verdict are in `experiments/analysis/__init__.py` (`hypotheses`) and `notes/decisions.md`.", "",
+              "| Hypothesis | Verdict | Numbers |", "|---|---|---|"]
+    lines += [f"| {v['hypothesis']} | {v['verdict']} | {v['detail']} |" for v in verdicts]
+    lines += ["", "## p95 response time per condition", "",
+              "Median of the runs, with min and max, in ms.", "",
+              "| Scenario | Rate per s | Rule | Runs | Median | Min | Max |", "|---|---|---|---|---|---|---|"]
+    lines += [f"| {r['scenario']} | {r['rate']:g} | {RULE_NAMES[r['rule']]} | {r['runs']} | {ms(r['p95_ms_median'])} | "
+              f"{ms(r['p95_ms_min'])} | {ms(r['p95_ms_max'])} |" for r in condition_rows]
+    clear = [r for r in comparison_rows if r["result"] == CLEAR]
+    lines += ["", "## Clear differences", "",
+              "A difference is clear only when the two rules' p95 ranges don't overlap. Every pair not listed here "
+              "shows no clear difference under these conditions; `comparisons.csv` has all of them.", ""]
+    lines += [f"- Scenario {r['scenario']}, {r['rate']:g} per s: {RULE_NAMES[r['lower']]} below "
+              f"{RULE_NAMES[r['rule_b'] if r['lower'] == r['rule_a'] else r['rule_a']]}" for r in clear] or ["- None."]
+    lines += ["", "## Overhead", "",
+              "Median over all runs of each scenario and rule, with min and max.", "",
+              "| Scenario | Rule | Runs | Dispatcher CPU s | Mean select time ns | Probes |", "|---|---|---|---|---|---|"]
+    for r in overhead_rows:
+        cells = [f"{ms(r[f'{m}_median'])} ({ms(r[f'{m}_min'])} to {ms(r[f'{m}_max'])})"
+                 for m in ("dispatcher_cpu_s", "mean_select_ns", "probe_count")]
+        lines.append(f"| {r['scenario']} | {RULE_NAMES[r['rule']]} | {r['runs']} | " + " | ".join(cells) + " |")
+    lines += ["", "## Figures", ""] + [f"![{name}]({name})" for name in figures]
+    lines += ["", "## Method", "",
+              "Each metric is computed per run from the generator, dispatcher, and metadata files, over requests "
+              "planned after the dropped window. p95 is the nearest rank over successful requests. Requests are "
+              "never pooled across runs, and no statistical test is claimed."]
+    return "\n".join(lines) + "\n"
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Analyse the runs of one stage.")
+    parser.add_argument("--results", default="../results", help="results folder, relative to implementation/")
+    parser.add_argument("--stage", default="main", choices=("main", "pilot"))
+    parser.add_argument("--out", help="output folder; <results>/analysis by default")
+    args = parser.parse_args(argv)
+    results = (IMPLEMENTATION / args.results).resolve()
+    out = Path(args.out).resolve() if args.out else results / "analysis"
+    if not (results / "ledger.csv").exists():
+        parser.error(f"no ledger.csv in {results}")
+
+    runs, missing = load_runs(results, args.stage)
+    if not runs:
+        print(f"no finished {args.stage} runs in {results / 'ledger.csv'}", file=sys.stderr)
+        sys.exit(1)
+    out.mkdir(parents=True, exist_ok=True)
+    condition_rows = conditions(runs)
+    table = p95_table(runs)
+    comparison_rows = comparisons(table)
+    verdicts = hypotheses(table)
+    overhead_rows = overhead(runs)
+    write_csv(out / "runs.csv", runs)
+    write_csv(out / "conditions.csv", condition_rows)
+    write_csv(out / "comparisons.csv", comparison_rows)
+    write_csv(out / "overhead.csv", overhead_rows)
+
+    figures = ["p95-against-rate.png"]
+    plots.p95_against_rate(runs, out / figures[0])
+    for scenario in (2, 3):
+        if any(run["scenario"] == scenario for run in runs):
+            figures.append(f"p95-per-size-class-scenario-{scenario}.png")
+            plots.p95_per_size_class(runs, scenario, out / figures[-1])
+    (out / "report.md").write_text(report(args.stage, results, runs, missing, condition_rows, comparison_rows,
+                                          verdicts, overhead_rows, figures), encoding="utf-8")
+    for v in verdicts:
+        print(f"{v['hypothesis']}: {v['verdict']} ({v['detail']})")
+    print(f"wrote {len(runs)} runs, {len(figures)} figures, and report.md to {out}")
+
+
+if __name__ == "__main__":
+    main()

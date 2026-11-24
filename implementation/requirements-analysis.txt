@@ -1,0 +1,12 @@
+# Only for the week 6 analysis on a laptop; the VMs install requirements.txt alone.
+# Install with: pip install -r requirements-analysis.txt
+-r requirements.txt
+matplotlib==3.11.2
+contourpy==1.4.0
+cycler==0.12.1
+fonttools==4.68.0
+kiwisolver==1.5.1
+numpy==2.5.5
+pyparsing==3.3.3
+python-dateutil==4.0.0
+tzdata==2026.6
