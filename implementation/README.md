@@ -156,6 +156,8 @@ The ledger is `<results>/ledger.csv`. Rows are only ever appended. Its columns a
 
 A round is every scenario with its three rates from `[rates]`, times the four rules: 36 conditions. They are shuffled with the seed `"<seeds.round_order>:<round>"`, and the seed and order are saved to `round-<n>-order.json` before the first run. Conditions the ledger already marks finished in that stage and round are skipped, so a round stopped with Ctrl+C can be started again with the same command. A failed run is run once more at the end of the round, and both attempts stay in the ledger. `round` exits 0 only when all 36 conditions are finished.
 
+In the main stage, runs come only from `round`, with a round from 1 to 5. `orchestrate run` is for the pilot stage, and a main stage config refuses it, so no main run can be done twice by hand.
+
 Run folders:
 
 - main stage: `<results>/<scenario folder>/<run id>/`
@@ -203,7 +205,7 @@ python -m experiments.analysis --results ../results               # the main run
 python -m experiments.analysis --results local/results-rounds --stage pilot   # laptop rounds, for trying it
 ```
 
-It reads the ledger, takes the finished run of each round and condition, leaves out thrown-out runs, and recomputes every run's metrics from its raw files with `plb.summary`. It writes to `<results>/analysis` (or `--out`):
+It reads the ledger, takes the finished run of each round and condition, leaves out thrown-out runs, and recomputes every run's metrics from its raw files with `plb.summary`. Two finished runs of one round and condition stop it with an error until one is thrown out, so it never picks one silently. report.md lists every attempt it did not keep: failed, cut off with no end row, or thrown out, with the reason. It writes to `<results>/analysis` (or `--out`):
 
 - `runs.csv`: one row per run.
 - `conditions.csv`: per scenario, rate, and rule, the number of runs and the median, min, and max of each metric.

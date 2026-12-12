@@ -34,15 +34,39 @@ RUNS_PER_CONDITION = 5
 
 
 def select_runs(ledger_rows: list[dict], stage: str) -> list[dict]:
-    """The run that finished for each round and condition of a stage, leaving out thrown-out runs."""
+    """The run that finished for each round and condition of a stage, leaving out thrown-out runs.
+
+    Two finished runs of one round and condition raise ValueError: picking one
+    would hide the other, so a person throws one out, with the reason.
+    """
     thrown_out = {row["run_id"] for row in ledger_rows if row["status"] == "thrown_out"}
     chosen = {}
     for row in ledger_rows:
         if row["stage"] == stage and row["status"] == "finished" and row["run_id"] not in thrown_out:
             key = (int(row["round"]), int(row["scenario"]), float(row["rate"]), row["rule"])
+            if key in chosen:
+                raise ValueError(f"round {key[0]}, scenario {key[1]}, {key[2]:g} per s, {key[3]} has two finished "
+                                 f"runs, {chosen[key]} and {row['run_id']}; throw one out with "
+                                 "'orchestrate throw-out' and the reason")
             chosen[key] = row["run_id"]
     return [{"round": r, "scenario": s, "rule": rule, "rate": rate, "run_id": run_id}
             for (r, s, rate, rule), run_id in sorted(chosen.items())]
+
+
+def not_kept(ledger_rows: list[dict], stage: str) -> list[str]:
+    """Every attempt of a stage that the analysis leaves out, with why: failed, no end row, or thrown out."""
+    attempts: dict[str, list[dict]] = {}
+    for row in ledger_rows:
+        if row["stage"] == stage:
+            attempts.setdefault(row["run_id"], []).append(row)
+    lines = []
+    for run_id, rows in attempts.items():
+        statuses = {row["status"] for row in rows}
+        lines += [f"{run_id}: failed: {row['reason']}" for row in rows if row["status"] == "failed"]
+        if not statuses & {"finished", "failed"}:
+            lines.append(f"{run_id}: started, with no end row")
+        lines += [f"{run_id}: thrown out: {row['reason']}" for row in rows if row["status"] == "thrown_out"]
+    return lines
 
 
 def _read_csv(path: Path) -> list[dict]:

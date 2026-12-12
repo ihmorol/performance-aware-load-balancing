@@ -37,6 +37,8 @@ LEDGER_COLUMNS = ("timestamp_unix_s", "stage", "round", "scenario", "rule", "rat
 # The scenario folders listed in results/README.md.
 SCENARIO_FOLDERS = {1: "scenario-1-uniform", 2: "scenario-2-mixed", 3: "scenario-3-degraded-worker"}
 WORKERS = ("w1", "w2")
+# Five shuffled rounds of 36 conditions give the 180 main runs.
+MAIN_ROUNDS = range(1, 6)
 SAMPLERS = ("host", "dispatcher", "w1", "w2")
 
 
@@ -316,6 +318,11 @@ def main(argv: list[str] | None = None) -> None:
 
     if config.stage == "main" and args.run_length is not None:
         parser.error("--run-length is for the pilot stage; main runs use run.length_s")
+    # A main run done twice would leave the analysis two runs to pick from.
+    if config.stage == "main" and args.command == "run":
+        parser.error("main runs come only from 'orchestrate round'; 'run' is for the pilot stage")
+    if config.stage == "main" and args.round not in MAIN_ROUNDS:
+        parser.error(f"the main stage has rounds 1 to {MAIN_ROUNDS[-1]}, not round {args.round}")
     # A round always has scenario 3.
     if (args.command == "round" or args.scenario == 3) and quota_unset(config, args.backend):
         parser.error(QUOTA_UNSET)

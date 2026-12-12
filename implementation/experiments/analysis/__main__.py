@@ -14,10 +14,10 @@ import sys
 import time
 from pathlib import Path
 
-from experiments.analysis import (CLEAR, RULE_NAMES, comparisons, conditions, hypotheses, load_runs, overhead,
-                                  p95_table)
+from experiments.analysis import (CLEAR, RULE_NAMES, comparisons, conditions, hypotheses, load_runs, not_kept,
+                                  overhead, p95_table)
 from experiments.analysis import plots
-from experiments.orchestrate import IMPLEMENTATION
+from experiments.orchestrate import IMPLEMENTATION, read_ledger
 from plb.config import git_commit
 
 
@@ -36,7 +36,8 @@ def ms(value) -> str:
 
 
 def report(stage: str, results: Path, runs: list[dict], missing: list[str], condition_rows: list[dict],
-           comparison_rows: list[dict], verdicts: list[dict], overhead_rows: list[dict], figures: list[str]) -> str:
+           comparison_rows: list[dict], verdicts: list[dict], overhead_rows: list[dict], figures: list[str],
+           dropped: list[str]) -> str:
     commits = sorted({run["commit"] for run in runs})
     flagged = [run["run_id"] for run in runs if run["rate_flag"]]
     short = [row for row in condition_rows if row["runs"] < 5]
@@ -53,6 +54,9 @@ def report(stage: str, results: Path, runs: list[dict], missing: list[str], cond
               f"- Runs flagged for missing their planned rate (kept, as the plan says): {len(flagged)}"
               + (" (" + ", ".join(flagged) + ")" if flagged else "") + ".",
               f"- Runs left out because files are missing: {len(missing)}" + (" (" + "; ".join(missing) + ")" if missing else "") + ".",
+              f"- Attempts not kept (failed, cut off with no end row, or thrown out): {len(dropped)}"
+              + ("." if not dropped else ":"),
+              *(f"  - {line}" for line in dropped),
               "", "## Expected pattern", "",
               "Rules for each verdict are in `experiments/analysis/__init__.py` (`hypotheses`) and `notes/decisions.md`.", "",
               "| Hypothesis | Verdict | Numbers |", "|---|---|---|"]
@@ -100,7 +104,10 @@ def main(argv: list[str] | None = None) -> None:
     if not (results / "ledger.csv").exists():
         parser.error(f"no ledger.csv in {results}")
 
-    runs, missing = load_runs(results, args.stage)
+    try:
+        runs, missing = load_runs(results, args.stage)
+    except ValueError as exc:
+        parser.error(str(exc))
     if not runs:
         print(f"no finished {args.stage} runs in {results / 'ledger.csv'}", file=sys.stderr)
         sys.exit(1)
@@ -122,7 +129,8 @@ def main(argv: list[str] | None = None) -> None:
             figures.append(f"p95-per-size-class-scenario-{scenario}.png")
             plots.p95_per_size_class(runs, scenario, out / figures[-1])
     (out / "report.md").write_text(report(args.stage, results, runs, missing, condition_rows, comparison_rows,
-                                          verdicts, overhead_rows, figures), encoding="utf-8")
+                                          verdicts, overhead_rows, figures, not_kept(read_ledger(results), args.stage)),
+                                   encoding="utf-8")
     for v in verdicts:
         print(f"{v['hypothesis']}: {v['verdict']} ({v['detail']})")
     print(f"wrote {len(runs)} runs, {len(figures)} figures, and report.md to {out}")

@@ -284,6 +284,28 @@ def test_scenario_3_is_refused_on_the_vms_when_the_quota_is_unset(tmp_path, caps
     assert not results.exists()
 
 
+def no_backend(config, path):
+    raise AssertionError("a backend was created, so the command was not refused")
+
+
+@pytest.mark.parametrize("command, message", [
+    (["run", "--scenario", "1", "--rule", "rr", "--rate", "1", "--round", "1"], "main runs come only from"),
+    (["round", "--round", "0"], "main stage has rounds 1 to 5"),
+    (["round", "--round", "6"], "main stage has rounds 1 to 5"),
+])
+def test_a_main_run_can_only_come_from_one_of_the_five_rounds(tmp_path, monkeypatch, capsys, command, message):
+    monkeypatch.setitem(BACKENDS, "fake", no_backend)
+    config_path = committed_repo(tmp_path / "repo", full_main_config_text())
+    results = tmp_path / "results"
+
+    with pytest.raises(SystemExit) as exit_info:
+        orchestrate_main([*command, "--backend", "fake", "--config", str(config_path), "--results", str(results)])
+
+    assert exit_info.value.code != 0
+    assert message in capsys.readouterr().err
+    assert not results.exists()
+
+
 def test_throw_out_only_appends_a_thrown_out_row(tmp_path):
     config = load_config(DEV_CONFIG)
     run_condition(config, DEV_CONFIG, tmp_path, 1, Condition(1, "rr", 1.0), 1, FakeBackend(), load=fake_load)

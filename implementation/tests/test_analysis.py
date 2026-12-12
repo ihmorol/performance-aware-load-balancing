@@ -4,7 +4,7 @@ import math
 import pytest
 
 from experiments import analysis
-from experiments.analysis.__main__ import ms, write_csv
+from experiments.analysis.__main__ import ms, report, write_csv
 
 RULES = ("rr", "wrr", "lur", "feedback")
 
@@ -30,6 +30,50 @@ def test_the_ledger_gives_each_rounds_finished_run_and_leaves_out_thrown_out_and
         {"round": 1, "scenario": 2, "rule": "lur", "rate": 2.0, "run_id": "r1-s2-lur-2-a2"},
         {"round": 2, "scenario": 2, "rule": "lur", "rate": 2.0, "run_id": "r2-s2-lur-2-a1"},
     ]
+
+
+def test_two_finished_runs_of_one_round_and_condition_are_an_error_not_a_silent_pick():
+    rows = ledger(
+        ("main", "1", "2", "lur", "2.0", "1", "r1-s2-lur-2-a1", "finished"),
+        ("main", "1", "2", "lur", "2.0", "2", "r1-s2-lur-2-a2", "finished"),
+    )
+
+    with pytest.raises(ValueError, match="r1-s2-lur-2-a1 and r1-s2-lur-2-a2"):
+        analysis.select_runs(rows, "main")
+    # Throwing one out, with a reason, settles it.
+    kept = analysis.select_runs(rows + ledger(("main", "1", "2", "lur", "2.0", "1", "r1-s2-lur-2-a1", "thrown_out")),
+                                "main")
+    assert [run["run_id"] for run in kept] == ["r1-s2-lur-2-a2"]
+
+
+def test_every_attempt_the_analysis_leaves_out_is_listed_with_why():
+    rows = [dict(row, reason=reason) for row, reason in zip(ledger(
+        ("main", "1", "2", "lur", "2.0", "1", "r1-s2-lur-2-a1", "started"),
+        ("main", "1", "2", "lur", "2.0", "1", "r1-s2-lur-2-a1", "failed"),
+        ("main", "1", "2", "lur", "2.0", "2", "r1-s2-lur-2-a2", "started"),  # cut off by Ctrl+C
+        ("main", "1", "2", "lur", "2.0", "3", "r1-s2-lur-2-a3", "started"),
+        ("main", "1", "2", "lur", "2.0", "3", "r1-s2-lur-2-a3", "finished"),
+        ("main", "1", "2", "rr", "2.0", "1", "r1-s2-rr-2-a1", "started"),
+        ("main", "1", "2", "rr", "2.0", "1", "r1-s2-rr-2-a1", "finished"),
+        ("main", "1", "2", "rr", "2.0", "1", "r1-s2-rr-2-a1", "thrown_out"),
+        ("pilot", "1", "2", "rr", "2.0", "1", "r1-s2-rr-2-a9", "started"),
+    ), ["", "RuntimeError: w1 did not start", "", "", "", "", "", "host was busy", ""])]
+
+    assert analysis.not_kept(rows, "main") == [
+        "r1-s2-lur-2-a1: failed: RuntimeError: w1 did not start",
+        "r1-s2-lur-2-a2: started, with no end row",
+        "r1-s2-rr-2-a1: thrown out: host was busy",
+    ]
+
+
+def test_the_report_lists_the_attempts_it_did_not_keep(tmp_path):
+    dropped = ["r1-s2-lur-2-a1: failed: RuntimeError: w1 did not start", "r1-s2-lur-2-a2: started, with no end row"]
+
+    text = report("main", tmp_path, [], [], [], [], [], [], [], dropped)
+
+    assert ("- Attempts not kept (failed, cut off with no end row, or thrown out): 2:\n"
+            "  - r1-s2-lur-2-a1: failed: RuntimeError: w1 did not start\n"
+            "  - r1-s2-lur-2-a2: started, with no end row\n") in text
 
 
 @pytest.mark.parametrize("a, b, expected", [
