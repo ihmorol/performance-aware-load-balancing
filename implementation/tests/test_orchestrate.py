@@ -8,6 +8,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from experiments import pilot
 from experiments.backend import Backend
 from experiments.backends import BACKENDS
 from experiments.local_backend import LocalBackend, is_healthy
@@ -21,14 +22,24 @@ DEV_CONFIG = IMPLEMENTATION / "config" / "dev.toml"
 
 
 class FakeBackend(Backend):
-    """Records every call. Starting the service named in fail_start raises."""
+    """Records every call. Starting the service named in fail_start raises.
+
+    With cgroups=True it reads quotas, cpu.stat, and the workers' CPUs the way
+    the VMs would; otherwise those read "unsupported", as on the local backend.
+    """
 
     name = "fake"
 
-    def __init__(self, fail_start=None):
+    def __init__(self, fail_start=None, cgroups=False):
         self.calls = []
         self.fail_start = fail_start
         self.cpu_readings = iter([1.0, 3.5])
+        self.cgroups = cgroups
+        self.quota = {}
+
+    def check_workers(self):
+        cpu = {"cpu_model": "AMD EPYC 7B13", "vcpus": 1}
+        return {"w1": cpu, "w2": cpu} if self.cgroups else "unsupported"
 
     def restart(self, service, rule=None, scenario=None, rate=None, run_id=None):
         self.calls.append(("restart", service))
@@ -40,19 +51,21 @@ class FakeBackend(Backend):
 
     def apply_quota(self, service, cpu_percent, period_ms):
         self.calls.append(("apply_quota", service, cpu_percent, period_ms))
+        self.quota[service] = {"cpu_percent": cpu_percent, "period_ms": period_ms}
         return "unsupported"
 
     def clear_quota(self, service):
         self.calls.append(("clear_quota", service))
+        self.quota.pop(service, None)
         return "unsupported"
 
     def verify_quota(self, service):
         self.calls.append(("verify_quota", service))
-        return "unsupported"
+        return self.quota.get(service, "cleared") if self.cgroups else "unsupported"
 
     def read_cpu_stat(self, service):
         self.calls.append(("read_cpu_stat", service))
-        return "unsupported"
+        return {"nr_periods": 0, "nr_throttled": 0, "throttled_usec": 0} if self.cgroups else "unsupported"
 
     def start_sampler(self, name, path):
         self.calls.append(("start_sampler", name))
@@ -391,13 +404,44 @@ def test_scenario_3_on_a_backend_without_quota_records_unsupported(tmp_path):
     assert [row["status"] for row in read_ledger(tmp_path)] == ["started", "finished"]
 
 
+@pytest.mark.parametrize("reading, what", [
+    ("check_workers", "the workers' CPU and commit check"), ("verify_quota", "the quota read-back"),
+    ("read_cpu_stat", "cpu.stat"),
+])
+def test_a_main_run_fails_when_the_backend_cannot_take_a_reading(tmp_path, reading, what):
+    main = dataclasses.replace(load_config(DEV_CONFIG), stage="main")
+    backend = FakeBackend(cgroups=True)
+    setattr(backend, reading, lambda *args: "unsupported")
+
+    assert not run_condition(main, DEV_CONFIG, tmp_path, 1, Condition(1, "rr", 1.0), 1, backend, load=fake_load)
+
+    assert read_ledger(tmp_path)[-1]["reason"] == f"RuntimeError: {what} is unsupported on the fake backend; main runs need it"
+
+
+@pytest.mark.parametrize("command", [
+    ["orchestrate", "round", "--round", "1"],
+    ["pilot", "dry-run"],
+])
+def test_a_main_stage_config_refuses_the_local_backend(tmp_path, monkeypatch, capsys, command):
+    monkeypatch.setitem(BACKENDS, "local", no_backend)
+    config_path = committed_repo(tmp_path / "repo", full_main_config_text())
+    tool = orchestrate_main if command[0] == "orchestrate" else pilot.main
+
+    with pytest.raises(SystemExit) as exit_info:
+        tool([*command[1:], "--backend", "local", "--config", str(config_path), "--results", str(tmp_path / "out")])
+
+    assert exit_info.value.code != 0
+    assert "main runs need the cloud VMs" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+
+
 def test_pilot_runs_go_in_their_own_folder_and_main_runs_in_the_scenario_folder(tmp_path):
     pilot = load_config(DEV_CONFIG)
     main = dataclasses.replace(pilot, stage="main")
     condition = Condition(1, "rr", 3.0)
 
     run_condition(pilot, DEV_CONFIG, tmp_path, 2, condition, 1, FakeBackend(), load=fake_load)
-    run_condition(main, DEV_CONFIG, tmp_path, 2, condition, 1, FakeBackend(), load=fake_load)
+    run_condition(main, DEV_CONFIG, tmp_path, 2, condition, 1, FakeBackend(cgroups=True), load=fake_load)
 
     assert (tmp_path / "pilot" / "scenario-1-uniform" / "r2-s1-rr-3-a1" / "summary.json").exists()
     assert (tmp_path / "scenario-1-uniform" / "r2-s1-rr-3-a1" / "summary.json").exists()

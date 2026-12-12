@@ -99,6 +99,13 @@ def quota_unset(config: Config, backend: str) -> bool:
 
 
 QUOTA_UNSET = "scenario 3 needs quota.cpu_percent and quota.period_ms, and the config leaves them unset"
+LOCAL_IN_MAIN = "a main stage config refuses the local backend: main runs need the cloud VMs (--backend ssh)"
+
+
+def require(config: Config, backend: Backend, what: str, reading) -> None:
+    """In the main stage, a reading the backend can't take fails the run."""
+    if config.stage == "main" and reading == UNSUPPORTED:
+        raise RuntimeError(f"{what} is unsupported on the {backend.name} backend; main runs need it")
 
 
 def run_loadgen(config_path: Path, target: str, folder: Path, condition: Condition,
@@ -143,6 +150,7 @@ def run_condition(config: Config, config_path: Path, results: Path, round_: int,
         # Raw files are never overwritten, so an existing folder fails the run.
         folder.mkdir(parents=True)
         workers = backend.check_workers()
+        require(config, backend, "the workers' CPU and commit check", workers)
 
         # set-property --runtime keeps the value for the next start of the unit.
         expected = {"w1": "cleared", "w2": "cleared"}
@@ -167,12 +175,15 @@ def run_condition(config: Config, config_path: Path, results: Path, round_: int,
                 raise RuntimeError(f"{worker} quota reads {quota[worker]}, expected {expected[worker]}")
         if UNSUPPORTED in quota.values():
             quota = UNSUPPORTED
+        require(config, backend, "the quota read-back", quota)
         backend.restart("dispatcher", rule=condition.rule, scenario=condition.scenario,
                         rate=condition.rate, run_id=run_id)
         backend.wait_healthy("dispatcher")
         lap("restart")
 
         cpu_stat_before = {worker: backend.read_cpu_stat(worker) for worker in WORKERS}
+        for reading in cpu_stat_before.values():
+            require(config, backend, "cpu.stat", reading)
         dispatcher_cpu_start = backend.read_dispatcher_cpu()
         for name in SAMPLERS:
             backend.start_sampler(name, folder / f"sampler-{name}.csv")
@@ -320,6 +331,8 @@ def main(argv: list[str] | None = None) -> None:
 
     if config.stage == "main" and args.run_length is not None:
         parser.error("--run-length is for the pilot stage; main runs use run.length_s")
+    if config.stage == "main" and args.backend == "local":
+        parser.error(LOCAL_IN_MAIN)
     # A main run done twice would leave the analysis two runs to pick from.
     if config.stage == "main" and args.command == "run":
         parser.error("main runs come only from 'orchestrate round'; 'run' is for the pilot stage")

@@ -31,9 +31,9 @@ import httpx
 from dispatcher.rules import update_estimate
 from experiments.backend import UNSUPPORTED
 from experiments.backends import BACKENDS, make_backend
-from experiments.orchestrate import (IMPLEMENTATION, QUOTA_UNSET, SCENARIO_FOLDERS, Condition, ledger_condition,
-                                     make_run_id, quota_unset, read_ledger, round_order, run_condition, run_loadgen,
-                                     run_round, stage_dir)
+from experiments.orchestrate import (IMPLEMENTATION, LOCAL_IN_MAIN, QUOTA_UNSET, SCENARIO_FOLDERS, Condition,
+                                     ledger_condition, make_run_id, quota_unset, read_ledger, round_order,
+                                     run_condition, run_loadgen, run_round, stage_dir)
 from experiments.schedule import build_schedule
 from plb import protocol
 from plb.config import ConfigError, git_commit, load_config
@@ -562,6 +562,8 @@ def main(argv: list[str] | None = None) -> None:
         config = load_config(args.config)
     except ConfigError as exc:
         parser.error(str(exc))
+    if config.stage == "main" and args.backend == "local":
+        parser.error(LOCAL_IN_MAIN)
     scenario_3 = (args.step in ("calibrate", "quota-check", "dry-run") or getattr(args, "scenario", None) == 3
                   or getattr(args, "quota", False))
     if scenario_3 and quota_unset(config, args.backend):
