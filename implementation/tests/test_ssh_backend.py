@@ -55,6 +55,12 @@ def test_cpu_stat_text_gives_the_three_counters():
     assert parse_cpu_stat(text) == {"nr_periods": 120, "nr_throttled": 37, "throttled_usec": 2500000}
 
 
+def test_cpu_stat_without_the_throttling_counters_names_the_cpu_controller():
+    # cgroup v2 writes nr_throttled only when the cpu controller is on for the unit.
+    with pytest.raises(RuntimeError, match="cpu.stat has no nr_throttled; the cpu controller is off for plb-worker.service"):
+        parse_cpu_stat("usage_usec 81234\nuser_usec 70000\nsystem_usec 11234\n")
+
+
 def test_cpu_max_without_a_quota_reads_as_cleared_and_with_one_as_percent_and_period():
     assert parse_cpu_max("max 100000\n") == "cleared"
     assert parse_cpu_max("50000 100000\n") == {"cpu_percent": 50.0, "period_ms": 100}

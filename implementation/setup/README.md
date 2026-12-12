@@ -124,6 +124,16 @@ for port in 20:8100 21:8101 22:8102; do curl -s http://10.128.0.${port%%:*}:${po
 
 The health checks answer only while a service runs, so the first `orchestrate run` is the real test. The scenario 3 run's `metadata.json` must show `nr_throttled` rising on worker 2. Run one per scenario for the hardware check.
 
+Then check that systemd turned on the cpu controller for both workers. The orchestrator stops the units after each run, and a stopped unit has no cgroup, so start each worker for the check. Do it after a scenario 1 or 2 run, which clears the quota:
+
+```bash
+for vm in 21 22; do
+  ssh -i ~/.ssh/plb plb@10.128.0.$vm 'sudo -n systemctl restart plb-worker.service; cg=/sys/fs/cgroup/system.slice/plb-worker.service; cat $cg/cpu.max; grep nr_throttled $cg/cpu.stat; sudo -n systemctl stop plb-worker.service'
+done
+```
+
+While the worker runs, `cpu.max` must print `max 100000` and `cpu.stat` must have an `nr_throttled` line, on both workers. If either is missing, the unit's `CPUAccounting=yes` and `CPUWeight=100` did not take effect, and every run will fail when it reads the cgroup.
+
 ## During the main runs
 
 From the freeze to the last main run, every run records the generator VM's commit, and the orchestrator refuses a run when a VM's clone is at another commit. So in that time:

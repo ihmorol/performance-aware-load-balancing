@@ -37,6 +37,9 @@ def run_command(argv: list[str]) -> str:
 def parse_cpu_stat(text: str) -> dict:
     """The three throttling counters from a cgroup v2 cpu.stat file."""
     values = dict(line.split() for line in text.splitlines() if line.strip())
+    if "nr_throttled" not in values:
+        # cgroup v2 writes the throttling lines only when the cpu controller is on.
+        raise RuntimeError("cpu.stat has no nr_throttled; the cpu controller is off for plb-worker.service")
     return {key: int(values[key]) for key in ("nr_periods", "nr_throttled", "throttled_usec")}
 
 
