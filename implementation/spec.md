@@ -165,8 +165,8 @@ The real order of work is: build and test locally, deploy to VMs, pilot, calibra
 - It has two backends with the same steps: a local backend that starts processes on localhost (no quota), used for tests and development, and an SSH backend for the VMs.
 - Steps for one run:
   1. Write a "started" row to the ledger.
-  2. Apply the quota to worker 2 for scenario 3 with `systemctl set-property --runtime` (CPUQuota and CPUQuotaPeriodSec), or clear it for scenarios 1 and 2. Read the cgroup's cpu.max to confirm.
-  3. Restart both worker services, then the dispatcher service with the run's rule, scenario, rate, weights, and run id. Wait until every health check passes. The dispatcher only reports healthy after its warm-up.
+  2. Apply the quota to worker 2 for scenario 3 with `systemctl set-property --runtime` (CPUQuota and CPUQuotaPeriodSec), or clear it for scenarios 1 and 2. systemd keeps the value for the unit's next start.
+  3. Restart both worker services and wait for their health checks, then read both cgroups' cpu.max to confirm: the quota on worker 2 in scenario 3, none on worker 1 and none in scenarios 1 and 2. A stopped unit has no cgroup, so the read waits for the restart. Then restart the dispatcher service with the run's rule, scenario, rate, weights, and run id. Wait until every health check passes. The dispatcher only reports healthy after its warm-up.
   4. Read cpu.stat on both workers and the dispatcher CPU time. Start the samplers.
   5. Run the load generator and wait for it to finish. It rebuilds the schedule from the same seed, which gives the same requests as the copy saved in the run folder.
   6. Read cpu.stat and dispatcher CPU time again. Stop the samplers. Ask the dispatcher and workers to write their logs. Copy every file to the host.

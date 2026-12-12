@@ -141,8 +141,8 @@ The SSH backend (`--backend ssh`) runs the services on the cloud VMs and reaches
 One run follows the steps of "Orchestrator" in [spec.md](spec.md):
 
 1. Write a `started` row to the ledger, then check that both workers have the same CPU model and vCPU count (SSH backend only).
-2. In scenario 3, apply the quota from `[quota]` to w2 and read it back. In scenarios 1 and 2, clear it.
-3. Restart w1 and w2 and wait for their health checks, then restart the dispatcher with the run's rule, scenario, rate, and run id and wait for its health check, which passes only after warm-up. A failed warm-up fails the run at once.
+2. In scenario 3, set the quota from `[quota]` on w2. In scenarios 1 and 2, clear it. systemd keeps the value for the unit's next start.
+3. Restart w1 and w2 and wait for their health checks. Then read `cpu.max` on both: w2 must show the run's quota (or none in scenarios 1 and 2) and w1 none. A stopped unit has no cgroup, so the read waits for the restart. Then restart the dispatcher with the run's rule, scenario, rate, and run id and wait for its health check, which passes only after warm-up. A failed warm-up fails the run at once.
 4. Read cpu.stat on both workers and the dispatcher CPU time, then start the samplers for the host, the dispatcher, and both workers.
 5. Run `python -m experiments.loadgen` against the dispatcher. A non-zero exit fails the run.
 6. Read cpu.stat and the dispatcher CPU time again, stop the samplers, and have the dispatcher and both workers write their logs into the run folder.

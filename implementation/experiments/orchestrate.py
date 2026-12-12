@@ -131,17 +131,13 @@ def run_condition(config: Config, config_path: Path, results: Path, round_: int,
         folder.mkdir(parents=True)
         workers = backend.check_workers()
 
+        # set-property --runtime keeps the value for the next start of the unit.
+        expected = {"w1": "cleared", "w2": "cleared"}
         if condition.scenario == 3:
             backend.apply_quota("w2", config.quota.cpu_percent, config.quota.period_ms)
-            expected = {"cpu_percent": config.quota.cpu_percent, "period_ms": config.quota.period_ms}
+            expected["w2"] = {"cpu_percent": config.quota.cpu_percent, "period_ms": config.quota.period_ms}
         else:
             backend.clear_quota("w2")
-            expected = "cleared"
-        quota = backend.verify_quota("w2")
-        if quota not in (expected, UNSUPPORTED):
-            raise RuntimeError(f"w2 quota reads {quota}, expected {expected}")
-        if isinstance(quota, dict):
-            quota = {"w2": quota}
         lap("quota")
 
         # The dispatcher warms up against the workers as soon as it starts,
@@ -150,6 +146,14 @@ def run_condition(config: Config, config_path: Path, results: Path, round_: int,
             backend.restart(worker)
         for worker in WORKERS:
             backend.wait_healthy(worker)
+        # A stopped unit has no cgroup, so the quota is read back only now, from
+        # the cgroups this run uses. w1 is checked too, so a quota left on it is caught.
+        quota = {worker: backend.verify_quota(worker) for worker in WORKERS}
+        for worker in WORKERS:
+            if quota[worker] not in (expected[worker], UNSUPPORTED):
+                raise RuntimeError(f"{worker} quota reads {quota[worker]}, expected {expected[worker]}")
+        if UNSUPPORTED in quota.values():
+            quota = UNSUPPORTED
         backend.restart("dispatcher", rule=condition.rule, scenario=condition.scenario,
                         rate=condition.rate, run_id=run_id)
         backend.wait_healthy("dispatcher")

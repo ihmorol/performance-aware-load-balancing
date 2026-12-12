@@ -2,6 +2,7 @@ import csv
 import dataclasses
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -112,6 +113,8 @@ class FakeVms:
         def handler(request):
             if request.url.path == "/admin/cpu":
                 return httpx.Response(200, json={"cpu_s": 1.0})
+            if request.url.path == "/process":
+                return httpx.Response(200, headers={"X-Processing-Ms": "10.0"})
             return httpx.Response(200, json={"status": "ok"})
         return httpx.MockTransport(handler)
 
@@ -142,10 +145,13 @@ def stat(throttled):
     return f"nr_periods 100\nnr_throttled {throttled}\nthrottled_usec {throttled * 1000}\n"
 
 
+W1_CPU_MAX = "10.128.0.21 cat /sys/fs/cgroup/system.slice/plb-worker.service/cpu.max"
+
+
 def test_quota_check_over_ssh_sets_and_reads_back_the_quota_and_reports_the_throttling(tmp_path, monkeypatch, capsys):
     w2_stat = "10.128.0.22 cat /sys/fs/cgroup/system.slice/plb-worker.service/cpu.stat"
-    vms = cloud_steps(monkeypatch, {"cpu.max": "50000 100000\n", w2_stat: [stat(0), stat(37)],
-                                    "cpu.stat": stat(0)})
+    vms = cloud_steps(monkeypatch, {W1_CPU_MAX: "max 100000\n", "cpu.max": "50000 100000\n",
+                                    w2_stat: [stat(0), stat(37)], "cpu.stat": stat(0)})
 
     pilot.main(["quota-check", "--backend", "ssh", "--config", str(CLOUD_CONFIG), "--results", str(tmp_path),
                 "--rate", "1", "--run-length", "5"])
@@ -153,16 +159,39 @@ def test_quota_check_over_ssh_sets_and_reads_back_the_quota_and_reports_the_thro
     w2_commands = [argv[-1] for argv in vms.calls if argv[0] == "ssh" and argv[-2] == "plb@10.128.0.22"]
     applied = w2_commands.index(
         "sudo -n systemctl set-property --runtime plb-worker.service CPUQuota=50% CPUQuotaPeriodSec=100ms")
-    assert w2_commands[applied + 1] == "cat /sys/fs/cgroup/system.slice/plb-worker.service/cpu.max"
+    restarted = next(i for i, command in enumerate(w2_commands) if "systemctl restart" in command)
+    # A stopped unit has no cgroup, so cpu.max is read only once the worker runs again.
+    read = w2_commands.index("cat /sys/fs/cgroup/system.slice/plb-worker.service/cpu.max")
+    assert applied < restarted < read
     out = capsys.readouterr().out
     assert "nr_throttled rose by 37" in out
     assert "| w2 | 50% | 100 ms | 37 | 37000 |" in out
 
 
+def test_images_with_the_quota_reads_it_back_only_after_worker_2_restarted(tmp_path, monkeypatch, capsys):
+    vms = cloud_steps(monkeypatch, {"cpu.max": "50000 100000\n"})
+    real_client = httpx.Client
+    # The step posts the images with its own client; send those to the fake VMs too.
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: real_client(**{"transport": vms.transport(), **kwargs}))
+    monkeypatch.setattr(pilot, "generate_image_set", lambda images, seed: [
+        SimpleNamespace(image_id=f"{name}-00", size_class=name, data=b"jpeg") for name in pilot.CLASSES])
+
+    pilot.main(["images", "--backend", "ssh", "--config", str(CLOUD_CONFIG), "--results", str(tmp_path),
+                "--worker", "w2", "--quota", "--repeats", "1"])
+
+    w2_commands = [argv[-1] for argv in vms.calls if argv[0] == "ssh" and argv[-2] == "plb@10.128.0.22"]
+    applied = next(i for i, command in enumerate(w2_commands) if "CPUQuota=50%" in command)
+    restarted = next(i for i, command in enumerate(w2_commands) if "systemctl restart" in command)
+    read = w2_commands.index("cat /sys/fs/cgroup/system.slice/plb-worker.service/cpu.max")
+    assert applied < restarted < read
+    assert "quota on w2: {'cpu_percent': 50.0, 'period_ms': 100}" in capsys.readouterr().out
+
+
 def test_dry_run_over_ssh_runs_all_36_conditions_in_its_own_folder_and_passes(tmp_path, monkeypatch, capsys):
     # The order is shuffled, so cpu.max gets the reply each run in that order expects.
     order = round_order(load_config(CLOUD_CONFIG), 0)
-    vms = cloud_steps(monkeypatch, {"cpu.stat": stat(0), "cpu.max": ["50000 100000\n" if c.scenario == 3 else "max 100000\n" for c in order]})
+    vms = cloud_steps(monkeypatch, {"cpu.stat": stat(0), W1_CPU_MAX: "max 100000\n",
+                                    "cpu.max": ["50000 100000\n" if c.scenario == 3 else "max 100000\n" for c in order]})
 
     pilot.main(["dry-run", "--backend", "ssh", "--config", str(CLOUD_CONFIG), "--results", str(tmp_path),
                 "--run-length", "3"])

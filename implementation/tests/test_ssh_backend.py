@@ -192,6 +192,74 @@ def test_the_pre_flight_check_fails_when_a_vm_runs_another_commit():
         backend.check_workers()
 
 
+HOSTS = {"10.128.0.20": "dispatcher", "10.128.0.21": "w1", "10.128.0.22": "w2"}
+CPU_MAX = "cat /sys/fs/cgroup/system.slice/plb-worker.service/cpu.max"
+STAT = "nr_periods 1\nnr_throttled 0\nthrottled_usec 0\n"
+
+
+def fake_load(config_path, target, folder, condition, round_, run_id, run_length):
+    """Stands in for the load generator: an empty generator log and the run parameters."""
+    (folder / "generator.csv").write_text("request_id,planned_offset_s,actual_offset_s,send_lag_ms,outcome\n",
+                                          encoding="utf-8")
+    run = {"run_id": run_id, "rule": condition.rule, "scenario": condition.scenario, "rate": condition.rate,
+           "round": round_, "length_s": 30.0, "dropped_window_s": 1.0, "achieved_rate_tolerance": 0.05}
+    (folder / "loadgen.json").write_text(json.dumps(run), encoding="utf-8")
+
+
+def ssh_run(tmp_path, scenario, replies):
+    """One run_condition over fake VMs. Returns the run's metadata (None if it failed) and its steps in order.
+
+    Each step is (what, service): set-property, restart, and cpu.max over ssh, health over HTTP.
+    """
+    runner = FakeRunner({**SAME_CPUS, "cpu.stat": STAT, "nohup": "4321\n", **replies})
+
+    def handler(request):
+        runner.calls.append(["GET", request.url.host, request.url.path])
+        if request.url.path == "/admin/cpu":
+            return httpx.Response(200, json={"cpu_s": 1.5})
+        return httpx.Response(200, json={"status": "ok"})
+
+    backend = SshBackend(make_config(), CONFIG, run=runner, transport=httpx.MockTransport(handler))
+    finished = run_condition(make_config(), CONFIG, tmp_path, 1, Condition(scenario, "rr", 1.0), 1, backend,
+                             load=fake_load)
+    steps = []
+    for call in runner.calls:
+        if call[0] == "GET" and call[2] == "/health":
+            steps.append(("health", HOSTS[call[1]]))
+        elif call[0] == "ssh":
+            service = HOSTS[call[-2].split("@")[1]]
+            for what in ("set-property", "systemctl restart", "cpu.max"):
+                if what in call[-1]:
+                    steps.append((what.removeprefix("systemctl "), service))
+    folder = next((tmp_path / "pilot").glob("*/r1-*"))
+    metadata = json.loads((folder / "metadata.json").read_text(encoding="utf-8")) if finished else None
+    return metadata, steps
+
+
+@pytest.mark.parametrize("scenario, w2_quota", [
+    (3, {"cpu_percent": 50.0, "period_ms": 100}),
+    (1, "cleared"),
+])
+def test_the_quota_is_set_before_the_workers_restart_and_read_on_both_once_they_are_healthy(
+        tmp_path, scenario, w2_quota):
+    # A stopped unit has no cgroup, so cpu.max can only be read once the worker runs again.
+    metadata, steps = ssh_run(tmp_path, scenario, {
+        f"10.128.0.22 {CPU_MAX}": "50000 100000\n" if scenario == 3 else "max 100000\n",
+        f"10.128.0.21 {CPU_MAX}": "max 100000\n"})
+
+    assert steps[:8] == [("set-property", "w2"), ("restart", "w1"), ("restart", "w2"), ("health", "w1"),
+                         ("health", "w2"), ("cpu.max", "w1"), ("cpu.max", "w2"), ("restart", "dispatcher")]
+    assert metadata["quota"] == {"w1": "cleared", "w2": w2_quota}
+
+
+def test_a_quota_left_on_worker_1_fails_the_run(tmp_path):
+    metadata, _ = ssh_run(tmp_path, 1, {CPU_MAX: "50000 100000\n"})
+
+    rows = list(csv.DictReader(open(tmp_path / "ledger.csv", newline="", encoding="utf-8")))
+    assert metadata is None
+    assert "w1 quota reads {'cpu_percent': 50.0, 'period_ms': 100}, expected cleared" in rows[-1]["reason"]
+
+
 @pytest.mark.parametrize("w2_lscpu", [lscpu("Intel Xeon Platinum 8273CL"), lscpu("AMD EPYC 7B13", cpus=2)])
 def test_the_pre_flight_check_fails_when_the_workers_cpu_model_or_count_differ(w2_lscpu):
     backend, _, _ = http_backend({"10.128.0.21 lscpu": lscpu("AMD EPYC 7B13"), "10.128.0.22 lscpu": w2_lscpu})

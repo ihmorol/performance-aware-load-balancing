@@ -90,7 +90,7 @@ The orchestrator runs every one of them with `sudo -n`, so a missing rule fails 
 
 The units take their arguments from an env file in `~/plb-run`. Before every restart, the orchestrator copies the config to the same path in the VM's clone and writes that file: the config path and port, and for the dispatcher also the run's rule, scenario, rate, and run id. So the sudo rule only needs a plain restart.
 
-The unit files have no CPUQuota. In scenario 3 the orchestrator sets it on worker 2 at run time with `systemctl set-property --runtime plb-worker.service CPUQuota=<q>% CPUQuotaPeriodSec=<p>ms` and reads `/sys/fs/cgroup/system.slice/plb-worker.service/cpu.max` to confirm it. In scenarios 1 and 2 it clears the quota and confirms `max`. A runtime setting lasts until the next reboot, and the orchestrator sets or clears it before every run.
+The unit files have no CPUQuota. In scenario 3 the orchestrator sets it on worker 2 at run time with `systemctl set-property --runtime plb-worker.service CPUQuota=<q>% CPUQuotaPeriodSec=<p>ms`. In scenarios 1 and 2 it clears it. systemd keeps the value for the unit's next start. After both workers have restarted, it reads `/sys/fs/cgroup/system.slice/plb-worker.service/cpu.max` on both to confirm the quota on worker 2, or `max` (no quota). Worker 1 must always read `max`. The read waits for the restart because systemd removes a stopped unit's cgroup, and the orchestrator stops every unit after each run. A runtime setting lasts until the next reboot, and the orchestrator sets or clears it before every run.
 
 ## Background jobs disabled
 
@@ -138,8 +138,8 @@ If code must change after the freeze, the runs before and after it come from dif
 
 The reset is the orchestrator's restart step, done before every run:
 
-1. Set the quota on worker 2 (scenario 3) or clear it (scenarios 1 and 2), and confirm it in `cpu.max`.
-2. Restart both worker services. This empties their queues and their per-request logs.
+1. Set the quota on worker 2 (scenario 3) or clear it (scenarios 1 and 2).
+2. Restart both worker services. This empties their queues and their per-request logs. Once both are healthy, confirm the quota in each worker's `cpu.max`.
 3. Restart the dispatcher service with the run's rule. This clears its unfinished counts, estimates, rule state, probe timing, and log, and it warms up again before it reports healthy.
 
 It does not reset the VMs themselves, the Linux page cache, or the CPU credits of a burstable VM.

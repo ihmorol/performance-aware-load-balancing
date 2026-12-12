@@ -211,14 +211,14 @@ def images_step(args, config) -> None:
     backend = _backend(args, config)
     try:
         if args.quota:
-            if config.quota.cpu_percent is None and backend.verify_quota("w2") != UNSUPPORTED:
-                _stop("quota.cpu_percent is unset; set the quota first")
             backend.apply_quota("w2", config.quota.cpu_percent, config.quota.period_ms)
-            quota = backend.verify_quota("w2")
         elif args.worker == "w2":
             backend.clear_quota("w2")
         backend.restart(args.worker)
         backend.wait_healthy(args.worker)
+        if args.quota:
+            # Read from the running unit's cgroup; a stopped unit has none.
+            quota = backend.verify_quota("w2")
         url = config.addresses.workers[("w1", "w2").index(args.worker)]
         with httpx.Client(timeout=120.0) as client:
             for image in generate_image_set(config.images, config.seeds.image_set):
@@ -366,16 +366,15 @@ def calibrate_step(args, config) -> None:
         backend = _backend(args, config)
         try:
             if scenario == 3:
-                if config.quota.cpu_percent is None and backend.verify_quota("w2") != UNSUPPORTED:
-                    _stop("quota.cpu_percent is unset; set the quota before calibrating scenario 3")
                 backend.apply_quota("w2", config.quota.cpu_percent, config.quota.period_ms)
             else:
                 backend.clear_quota("w2")
-            quota = backend.verify_quota("w2")
             for worker in ("w1", "w2"):
                 backend.restart(worker)
             for worker in ("w1", "w2"):
                 backend.wait_healthy(worker)
+            # Read from the running unit's cgroup; a stopped unit has none.
+            quota = backend.verify_quota("w2")
             throughput = {worker: asyncio.run(_closed_loop(f"{url}/process", jobs, images, args.duration))
                           for worker, url in zip(("w1", "w2"), config.addresses.workers)}
         finally:
@@ -412,12 +411,8 @@ def sweep_step(args, config) -> None:
 
 def quota_check_step(args, config) -> None:
     """Apply the quota on worker 2, run a short load, and report the throttling counters."""
-    backend = _backend(args, config)
-    try:
-        supported = backend.verify_quota("w2") != UNSUPPORTED
-    finally:
-        backend.close()
-    if not supported:
+    # Asked by name: a stopped worker has no cgroup to read, so reading cpu.max can't tell.
+    if args.backend == "local":
         _stop(f"quota-check is unsupported on the {args.backend} backend: it has no cgroups. "
                  "Run it with --backend ssh on the cloud VMs.")
     if config.quota.cpu_percent is None or config.quota.period_ms is None:
