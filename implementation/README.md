@@ -51,7 +51,7 @@ python -m worker --config config/dev.toml --port 8101
 Add `--host 0.0.0.0` on a VM. The queue capacity comes from `worker.queue_capacity`.
 
 - `POST /process` takes JPEG bytes. The worker decodes the image, resizes it to half width and height with LANCZOS, and encodes it as JPEG quality 80. Only that work is timed. The reply is 200 with the JPEG and the headers `X-Outcome: done`, `X-Processing-Ms`, and `X-Output-Bytes`.
-- One request is processed at a time, and up to `queue_capacity` more wait in the queue. When the queue is full, the reply is 503 with `X-Outcome: rejected` at once.
+- One request is processed at a time, and up to `queue_capacity` more wait in the queue. When the queue is full, the reply is 503 with `X-Outcome: rejected` at once. The worker counts the requests it has accepted and not yet answered, so an idle worker sent `queue_capacity` + 1 requests at the same moment accepts all of them.
 - `X-Budget-Ms` is the time budget from arrival. If it has passed by the time a queued request would start, the reply is 504 with `X-Outcome: expired` and no image work is done. A request without the header never expires. A header that isn't a number gets 400 with `X-Outcome: error`.
 - A body Pillow can't decode gets 500 with `X-Outcome: error`. The worker keeps serving other requests.
 - `GET /health` does no image work.
