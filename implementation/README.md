@@ -101,6 +101,7 @@ The run folder gets three files from the generator. `schedule.csv` (`request_id,
 
 - `measured` and `successes` count requests in the measured window.
 - `mean_ms` and `p95_ms` cover successful requests only. p95 is the nearest rank: sort, then take the value at position ceil(0.95 × n).
+- `p95_all_ms` is the nearest-rank p95 over every measured request, where a failed request counts as slower than any success. It is infinite (`Infinity` in summary.json) when more than 5% of the measured requests failed, and null only when nothing was measured. The analysis compares rules on this one.
 - `p95_by_class_ms` gives p95 for small, medium, and large in scenarios 2 and 3, and is null in scenario 1.
 - `throughput` is successes divided by the window length, shown next to `offered_rate`, the run's `--rate`.
 - `failures` counts rejected, expired, timeout, and error.
@@ -206,7 +207,7 @@ It reads the ledger, takes the finished run of each round and condition, leaves 
 
 - `runs.csv`: one row per run.
 - `conditions.csv`: per scenario, rate, and rule, the number of runs and the median, min, and max of each metric.
-- `comparisons.csv`: every pair of rules per scenario and rate, "clear" only when their p95 ranges don't overlap. A pair is "unknown" when either side has fewer than 5 runs, because a narrower range would make a clear difference easier to claim.
+- `comparisons.csv`: every pair of rules per scenario and rate, "clear" only when their p95 ranges don't overlap. The comparisons and H1 to H3 use `p95_all_ms`, so a rule can't look faster by rejecting requests; report.md shows its infinite value as "over 5% failed". `runs.csv` and `conditions.csv` carry both p95 values, and the figures show the successes-only p95. A pair is "unknown" when either side has fewer than 5 runs, because a narrower range would make a clear difference easier to claim.
 - `overhead.csv`: dispatcher CPU time, mean select time, and probe count per scenario and rule.
 - `p95-against-rate.png` and `p95-per-size-class-scenario-2.png` and `-3.png`.
 - `report.md`: the run counts, flagged and missing runs, the commits the runs came from, H1 to H3 as held, not held, or unclear with the numbers, and the tables above.

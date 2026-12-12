@@ -1,5 +1,6 @@
 import csv
 import json
+import math
 
 import pytest
 
@@ -66,6 +67,37 @@ def test_mean_and_p95_count_only_successful_requests():
 
     assert summary["mean_ms"] == pytest.approx(200.0)
     assert summary["p95_ms"] == pytest.approx(300.0)
+
+
+def two_runs_that_differ_only_in_20_requests():
+    """The same 80 successes in both runs; run A rejects 20 more at once, run B serves them slowly."""
+    same = [row(5.0 + 0.25 * i, 100 + i) for i in range(80)]
+    a = same + [row(25.0 + 0.25 * i, 3, "rejected") for i in range(20)]
+    b = same + [row(25.0 + 0.25 * i, 2000) for i in range(20)]
+    return summarize(a, RUN), summarize(b, RUN)
+
+
+def test_p95_over_all_requests_does_not_let_a_run_look_faster_by_rejecting_requests():
+    a, b = two_runs_that_differ_only_in_20_requests()
+
+    # Over successes only, A's p95 is the 76th of its 80 successes and B's the 95th of 100: A looks faster.
+    assert (a["p95_ms"], b["p95_ms"]) == (175.0, 2000.0)
+    # Over all 100 requests, A's 95th lands on a rejected request, which counts as slower than any success.
+    assert a["p95_all_ms"] == math.inf
+    assert b["p95_all_ms"] == 2000.0
+
+
+def test_p95_over_all_requests_is_infinite_when_every_request_failed_and_none_when_nothing_was_measured():
+    failed = [row(6.0 + i, 50, outcome) for i, outcome in enumerate(("rejected", "expired", "timeout", "error"))]
+
+    assert summarize(failed, RUN)["p95_all_ms"] == math.inf
+    assert summarize([row(1.0)], RUN)["p95_all_ms"] is None  # only a request in the dropped window
+
+
+def test_p95_over_all_requests_is_finite_with_up_to_5_percent_failed():
+    rows = [row(5.0 + 0.2 * i, 100 + i) for i in range(95)] + [row(25.0 + 0.2 * i, 9, "timeout") for i in range(5)]
+
+    assert summarize(rows, RUN)["p95_all_ms"] == 194.0
 
 
 def test_p95_per_size_class_in_scenario_2():
@@ -182,6 +214,8 @@ def test_summary_command_writes_summary_json_in_the_run_folder(tmp_path, capsys)
     assert summary == {
         "run_id": "hand", "rule": "rr", "scenario": 2, "round": 1,
         "measured": 3, "successes": 2, "mean_ms": 200.0, "p95_ms": 300.0,
+        # 3 requests and 1 failed, so the 95th percentile rank (3rd) lands on the failure.
+        "p95_all_ms": math.inf,
         "p95_by_class_ms": {"small": 100.0, "medium": 300.0, "large": None},
         "throughput": 0.08, "offered_rate": 2.0,
         "failures": {"rejected": 1, "expired": 0, "timeout": 0, "error": 0},

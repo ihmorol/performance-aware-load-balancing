@@ -184,6 +184,7 @@ The real order of work is: build and test locally, deploy to VMs, pilot, calibra
 
 - Uses only requests planned after the first W seconds (the measured window).
 - Mean and p95 response time over successful requests. p95 by nearest rank: sort, take the value at position ceil(0.95 × n).
+- p95 over all measured requests by the same rank, with every failed request counted as slower than any success, so it is infinite when more than 5% failed. The week 6 comparisons and H1 to H3 use this one (decided 2026-12-12, see `notes/decisions.md`).
 - p95 per size class for scenarios 2 and 3.
 - Successful throughput: successful replies in the measured window divided by its length, shown next to the offered rate.
 - Failures by type: rejected, expired, timed out, error.

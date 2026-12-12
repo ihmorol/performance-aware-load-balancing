@@ -17,6 +17,7 @@ from __future__ import annotations
 import csv
 import itertools
 import json
+import math
 import statistics
 from pathlib import Path
 
@@ -57,7 +58,7 @@ def run_metrics(folder: Path) -> dict:
     by_class = s["p95_by_class_ms"] or {}
     throttling = s["throttling"] or {}
     return {
-        "mean_ms": s["mean_ms"], "p95_ms": s["p95_ms"],
+        "mean_ms": s["mean_ms"], "p95_ms": s["p95_ms"], "p95_all_ms": s["p95_all_ms"],
         **{f"p95_{name}_ms": by_class.get(name) for name in SIZE_CLASSES},
         "throughput": s["throughput"], "offered_rate": s["offered_rate"],
         "achieved_rate": s["achieved_rate"], "rate_flag": s["rate_flag"],
@@ -89,7 +90,7 @@ def spread(values) -> dict:
     return {"n": len(known), "median": statistics.median(known), "min": min(known), "max": max(known)}
 
 
-METRICS = ("p95_ms", "mean_ms", "p95_small_ms", "p95_medium_ms", "p95_large_ms", "throughput", "achieved_rate",
+METRICS = ("p95_all_ms", "p95_ms", "mean_ms", "p95_small_ms", "p95_medium_ms", "p95_large_ms", "throughput", "achieved_rate",
            "failed_rejected", "failed_expired", "failed_timeout", "failed_error", "dispatcher_cpu_s",
            "mean_select_ns", "probe_count", "w2_nr_throttled")
 
@@ -126,10 +127,14 @@ def compare(a, b) -> tuple[str, str | None]:
 
 
 def p95_table(runs: list[dict]) -> dict:
-    """{(scenario, rate, rule): [p95 of each run]}"""
+    """{(scenario, rate, rule): [p95 of each run]}, the p95 over all measured requests.
+
+    A failed request counts as slower than any success there, so a rule that
+    rejects requests quickly can't look faster than one that serves them slowly.
+    """
     table: dict = {}
     for run in runs:
-        table.setdefault((run["scenario"], run["rate"], run["rule"]), []).append(run["p95_ms"])
+        table.setdefault((run["scenario"], run["rate"], run["rule"]), []).append(run["p95_all_ms"])
     return table
 
 
@@ -145,6 +150,11 @@ def comparisons(table: dict) -> list[dict]:
 
 def _rates(table: dict, scenario: int) -> list[float]:
     return sorted({rate for s, rate, _ in table if s == scenario})
+
+
+def _gap(gap: float) -> str:
+    # Infinite (or not a number) when a median p95 has over 5% failed.
+    return f"{gap:.1f} ms" if math.isfinite(gap) else "not finite, as a median p95 has over 5% failed"
 
 
 def _median(values) -> float | None:
@@ -200,7 +210,7 @@ def hypotheses(table: dict) -> list[dict]:
 
         gap_top, gap_low = gap(top), gap(low)
         numbers = f"at {top:g} per s: clear {', '.join(right) or 'none'}" + (
-            f"; gap {gap_top:.1f} ms at {top:g} per s, {gap_low:.1f} ms at {low:g} per s"
+            f"; gap {_gap(gap_top)} at {top:g} per s, {_gap(gap_low)} at {low:g} per s"
             if gap_top is not None and gap_low is not None else "")
         short = [f"{g} or {b}" for g, b, (result, _) in pairs if result == UNKNOWN]
         if wrong:

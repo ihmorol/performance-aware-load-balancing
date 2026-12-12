@@ -92,6 +92,10 @@ def summarize(rows: list[dict], run: dict, dispatcher_rows: list[dict] | None = 
         "successes": len(successes),
         "mean_ms": sum(times) / len(times) if times else None,
         "p95_ms": nearest_rank(times, 0.95),
+        # Every failed request counts as slower than any success, so a rule can't lower
+        # this p95 by failing requests. It is infinite when more than 5% failed.
+        "p95_all_ms": nearest_rank([float(r["response_ms"]) if r["outcome"] == protocol.SUCCESS else math.inf
+                                    for r in measured], 0.95),
         "p95_by_class_ms": by_class,
         "throughput": len(successes) / window_s,
         "offered_rate": run["rate"],

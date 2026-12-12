@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import math
 import sys
 import time
 from pathlib import Path
@@ -28,7 +29,10 @@ def write_csv(path: Path, rows: list[dict]) -> None:
 
 
 def ms(value) -> str:
-    return "none" if value is None else f"{value:.1f}"
+    if value is None:
+        return "none"
+    # p95 over all requests is infinite when more than 5% of them failed.
+    return "over 5% failed" if value == math.inf else f"{value:.1f}"
 
 
 def report(stage: str, results: Path, runs: list[dict], missing: list[str], condition_rows: list[dict],
@@ -54,10 +58,12 @@ def report(stage: str, results: Path, runs: list[dict], missing: list[str], cond
               "| Hypothesis | Verdict | Numbers |", "|---|---|---|"]
     lines += [f"| {v['hypothesis']} | {v['verdict']} | {v['detail']} |" for v in verdicts]
     lines += ["", "## p95 response time per condition", "",
-              "Median of the runs, with min and max, in ms.", "",
-              "| Scenario | Rate per s | Rule | Runs | Median | Min | Max |", "|---|---|---|---|---|---|---|"]
-    lines += [f"| {r['scenario']} | {r['rate']:g} | {RULE_NAMES[r['rule']]} | {r['runs']} | {ms(r['p95_ms_median'])} | "
-              f"{ms(r['p95_ms_min'])} | {ms(r['p95_ms_max'])} |" for r in condition_rows]
+              "Median of the runs, with min and max, in ms. \"All requests\" is the p95 the comparisons and "
+              "verdicts use; \"successes\" covers successful requests only.", "",
+              "| Scenario | Rate per s | Rule | Runs | p95 all requests | p95 successes |", "|---|---|---|---|---|---|"]
+    lines += [f"| {r['scenario']} | {r['rate']:g} | {RULE_NAMES[r['rule']]} | {r['runs']} | "
+              + " | ".join(f"{ms(r[f'{m}_median'])} ({ms(r[f'{m}_min'])} to {ms(r[f'{m}_max'])})"
+                           for m in ("p95_all_ms", "p95_ms")) + " |" for r in condition_rows]
     clear = [r for r in comparison_rows if r["result"] == CLEAR]
     lines += ["", "## Clear differences", "",
               "A difference is clear only when the two rules' p95 ranges don't overlap. Every pair not listed here "
@@ -71,11 +77,15 @@ def report(stage: str, results: Path, runs: list[dict], missing: list[str], cond
         cells = [f"{ms(r[f'{m}_median'])} ({ms(r[f'{m}_min'])} to {ms(r[f'{m}_max'])})"
                  for m in ("dispatcher_cpu_s", "mean_select_ns", "probe_count")]
         lines.append(f"| {r['scenario']} | {RULE_NAMES[r['rule']]} | {r['runs']} | " + " | ".join(cells) + " |")
-    lines += ["", "## Figures", ""] + [f"![{name}]({name})" for name in figures]
+    lines += ["", "## Figures", "", "The figures show p95 over successful requests only, not the p95 the verdicts use.",
+              ""] + [f"![{name}]({name})" for name in figures]
     lines += ["", "## Method", "",
               "Each metric is computed per run from the generator, dispatcher, and metadata files, over requests "
-              "planned after the dropped window. p95 is the nearest rank over successful requests. Requests are "
-              "never pooled across runs, and no statistical test is claimed."]
+              "planned after the dropped window. p95 is the nearest rank. The comparisons and H1 to H3 use the p95 "
+              "over all measured requests, where every rejected, expired, timed-out, or failed request counts as "
+              "slower than any success, so a rule can't look faster by failing requests; it reads \"over 5% failed\" "
+              "when more than 5% of a run's requests failed. The successes-only p95 and the p95 per size class are "
+              "shown next to it. Requests are never pooled across runs, and no statistical test is claimed."]
     return "\n".join(lines) + "\n"
 
 

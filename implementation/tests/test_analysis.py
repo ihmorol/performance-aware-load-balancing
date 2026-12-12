@@ -1,6 +1,10 @@
+import csv
+import math
+
 import pytest
 
 from experiments import analysis
+from experiments.analysis.__main__ import ms, write_csv
 
 RULES = ("rr", "wrr", "lur", "feedback")
 
@@ -36,6 +40,10 @@ def test_the_ledger_gives_each_rounds_finished_run_and_leaves_out_thrown_out_and
     # The rule is about five-run ranges; fewer runs would make a clear difference easier to claim.
     ([100], [200], ("unknown", None)),
     ([100, 120, 110, 105], [130, 150, 140, 135, 145], ("unknown", None)),
+    # Infinity is a run where more than 5% of the requests failed.
+    ([math.inf] * 5, [math.inf] * 5, ("no clear difference", None)),
+    ([100, 120, 110, 105, 115], [math.inf] * 5, ("clear", "a")),
+    ([100, 120, 110, 105, math.inf], [math.inf] * 5, ("no clear difference", None)),
 ])
 def test_two_rules_differ_clearly_only_when_their_ranges_do_not_overlap(a, b, expected):
     assert analysis.compare(a, b) == expected
@@ -95,6 +103,31 @@ def test_h2_is_unclear_when_only_some_pairs_are_clear_or_the_gap_does_not_grow()
     assert verdict("H2", p95s(spec)) == "unclear"
     shrinking = h2_spec(top_good=(100, 140), top_bad=(300, 400), low_good=(100, 140), low_bad=(500, 600))
     assert verdict("H2", p95s(shrinking)) == "unclear"
+
+
+def runs_with(p95_ms, p95_all_ms):
+    """Five runs per condition; the two specs give each condition's p95_ms and p95_all_ms ranges."""
+    successes, everything = p95s(p95_ms), p95s(p95_all_ms)
+    return [{"scenario": s, "rate": r, "rule": rule, "p95_ms": a, "p95_all_ms": b}
+            for (s, r, rule), values in successes.items() for a, b in zip(values, everything[(s, r, rule)])]
+
+
+def test_h2_uses_the_p95_over_all_requests_so_round_robin_cannot_win_by_rejecting_requests():
+    # At the top rate rr and lur look fastest over their successes, because they failed more than 5%.
+    successes = h2_spec(top_good=(300, 400), top_bad=(100, 140))
+    everything = h2_spec(top_good=(300, 400), top_bad=(math.inf, math.inf))
+
+    assert verdict("H2", analysis.p95_table(runs_with(successes, everything))) == "held"
+    assert verdict("H2", p95s(successes)) == "not held"  # what successes-only p95 would have said
+
+
+def test_a_p95_with_over_5_percent_failed_is_shown_as_such_and_survives_a_csv_round_trip(tmp_path):
+    write_csv(tmp_path / "runs.csv", [{"run_id": "r1", "p95_all_ms": math.inf}])
+
+    with open(tmp_path / "runs.csv", newline="", encoding="utf-8") as f:
+        assert float(next(csv.DictReader(f))["p95_all_ms"]) == math.inf
+    assert ms(math.inf) == "over 5% failed"
+    assert (ms(None), ms(12.345)) == ("none", "12.3")
 
 
 def test_h3_is_held_when_no_pair_differs_clearly_at_the_lightest_rate_and_not_held_otherwise():

@@ -13,7 +13,7 @@ The grilling session on 2026-11-19 settled the method for most items (see `decis
 - [ ] Worker queue. Method: bounded queue, 503 at once when full, unfinished counted from assignment to any terminal outcome. Open: capacity C
 - [ ] Probes. Method: feedback rule only, one fixed small image after T seconds with no completion and nothing unfinished, counted as overhead. Open: T
 - [ ] Timeouts. Method: the dispatcher sends a time budget and the worker skips queued requests past it; dispatcher timeout D = (C + 1) × large class p95 on the quota-limited worker; generator timeout = D plus a margin. Open: D and the margin
-- [x] Latency reporting: successful requests only, p95 by nearest rank, measured on the generator's clock (see decisions.md)
+- [x] Latency reporting: p95 by nearest rank, measured on the generator's clock. The comparisons and H1 to H3 use p95 over all measured requests, with every failure counted as slower than any success; p95 over successful requests is reported next to it (see decisions.md, 2026-12-12)
 - [x] Throughput: successful replies in the measured window divided by its length, next to the offered rate (see decisions.md)
 - [ ] Resource monitoring. Method: psutil sampler every 1 second on each VM and the host, dispatcher process CPU time, cpu.stat before and after every run. Open: the bottleneck threshold
 - [x] Reset: restart the worker and dispatcher services before every run (see decisions.md and the spec's "VM setup")
