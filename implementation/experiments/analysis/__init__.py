@@ -142,13 +142,22 @@ METRICS = ("p95_all_ms", "p95_ms", "mean_ms", "p95_small_ms", "p95_medium_ms", "
            "mean_select_ns", "probe_count", "w2_nr_throttled")
 
 
-def conditions(runs: list[dict]) -> list[dict]:
-    """One row per scenario, rate, and rule: the number of runs, then median, min, and max of each metric."""
+def _groups(runs: list[dict], rates: dict) -> dict:
+    """{(scenario, rate, rule): runs} for every planned condition, with no runs too, and any other run's."""
+    groups = {(s, rate, rule): [] for s, planned in rates.items() for rate in planned for rule in RULES}
+    for run in runs:
+        groups.setdefault((run["scenario"], run["rate"], run["rule"]), []).append(run)
+    return dict(sorted(groups.items(), key=lambda item: (*item[0][:2], RULES.index(item[0][2]))))
+
+
+def conditions(runs: list[dict], rates: dict) -> list[dict]:
+    """One row per scenario, rate, and rule: the number of runs, then median, min, and max of each metric.
+
+    rates holds the planned rates of each scenario, so a planned condition with no runs gets a row too.
+    """
     rows = []
-    key = lambda run: (run["scenario"], run["rate"], RULES.index(run["rule"]))
-    for (scenario, rate, _), group in itertools.groupby(sorted(runs, key=key), key=key):
-        group = list(group)
-        row = {"scenario": scenario, "rate": rate, "rule": group[0]["rule"], "runs": len(group),
+    for (scenario, rate, rule), group in _groups(runs, rates).items():
+        row = {"scenario": scenario, "rate": rate, "rule": rule, "runs": len(group),
                "flagged": sum(bool(run["rate_flag"]) for run in group)}
         for metric in METRICS:
             stats = spread(run[metric] for run in group)
@@ -185,18 +194,15 @@ def p95_table(runs: list[dict]) -> dict:
     return table
 
 
-def comparisons(table: dict) -> list[dict]:
+def comparisons(table: dict, rates: dict) -> list[dict]:
+    """Every pair of rules at every planned scenario and rate, and at any other that has runs."""
     rows = []
-    for scenario, rate in sorted({(s, r) for s, r, _ in table}):
+    for scenario, rate in sorted({(s, r) for s, r, _ in table} | {(s, r) for s, planned in rates.items() for r in planned}):
         for a, b in itertools.combinations(RULES, 2):
             result, lower = compare(table.get((scenario, rate, a), []), table.get((scenario, rate, b), []))
             rows.append({"scenario": scenario, "rate": rate, "rule_a": a, "rule_b": b, "result": result,
                          "lower": {"a": a, "b": b}.get(lower, "")})
     return rows
-
-
-def _rates(table: dict, scenario: int) -> list[float]:
-    return sorted({rate for s, rate, _ in table if s == scenario})
 
 
 def _gap(gap: float) -> str:
@@ -208,42 +214,48 @@ def _median(values) -> float | None:
     return spread(values)["median"]
 
 
-def hypotheses(table: dict) -> list[dict]:
+def hypotheses(table: dict, rates: dict) -> list[dict]:
     """H1 to H3 from paper/revised-proposal.md, each held, not held, or unclear, with the reason.
 
+    rates holds the planned rates of each scenario, from the config the runs
+    used, so a planned rate with no runs is a condition with 0 runs and never
+    moves the highest or lightest rate. In order: a hypothesis is not held when
+    a pair in which both rules have RUNS_PER_CONDITION runs contradicts it;
+    otherwise unclear when any condition it needs has fewer; otherwise:
+
     H1: in scenarios 1 and 2, feedback and least unfinished requests show no clear
-        difference. Held when the two never differ clearly; not held when they do
-        at any rate; unclear when a condition has fewer than five runs.
+        difference. Not held when they differ clearly at any rate; held otherwise.
     H2: in scenario 3, feedback and weighted round-robin have lower p95 than
         round-robin and least unfinished requests, with a larger gap at the highest
-        rate. At the highest rate, held when all four pairs differ clearly in that
-        direction and the gap (lower of the rr and lur medians minus the higher of
-        the feedback and wrr medians) is larger than at the lowest rate; not held
-        when any pair differs clearly the other way or no pair differs clearly;
-        unclear otherwise.
+        rate. Not held when a pair at the highest rate differs clearly the other
+        way. It needs all four rules at the highest and the lowest rate, because
+        the gap (lower of the rr and lur medians minus the higher of the feedback
+        and wrr medians) uses both. Then not held when no pair differs clearly at
+        the highest rate; held when all four pairs differ clearly in its direction
+        and the gap is larger than at the lowest rate; unclear otherwise.
     H3: at the lightest rate of each scenario, no pair of rules differs clearly.
-        Held when none does; not held when any does; unclear when a condition has
-        fewer than five runs.
+        Not held when a pair does; held otherwise.
     """
     get = lambda s, r, rule: table.get((s, r, rule), [])
+    short_of = lambda s, r, rule: sum(v is not None for v in get(s, r, rule)) < RUNS_PER_CONDITION
+    n = RUNS_PER_CONDITION
     verdicts = []
 
-    results = [(s, r, compare(get(s, r, "feedback"), get(s, r, "lur"))) for s in (1, 2) for r in _rates(table, s)]
+    results = [(s, r, compare(get(s, r, "feedback"), get(s, r, "lur"))) for s in (1, 2) for r in sorted(rates[s])]
     clear = [f"scenario {s} at {r:g} per s" for s, r, (result, _) in results if result == CLEAR]
     unknown = [f"scenario {s} at {r:g} per s" for s, r, (result, _) in results if result == UNKNOWN]
     if clear:
         verdicts.append({"hypothesis": "H1", "verdict": "not held", "detail": "clear difference in " + ", ".join(clear)})
     elif unknown or not results:
-        verdicts.append({"hypothesis": "H1", "verdict": "unclear", "detail": "fewer than 5 runs for " + (", ".join(unknown) or "scenarios 1 and 2")})
+        verdicts.append({"hypothesis": "H1", "verdict": "unclear", "detail": f"fewer than {n} runs for " + (", ".join(unknown) or "scenarios 1 and 2")})
     else:
         verdicts.append({"hypothesis": "H1", "verdict": "held",
                          "detail": f"no clear difference in all {len(results)} conditions of scenarios 1 and 2"})
 
-    rates = _rates(table, 3)
-    if not rates:
-        verdicts.append({"hypothesis": "H2", "verdict": "unclear", "detail": "no scenario 3 runs"})
+    if not rates[3]:
+        verdicts.append({"hypothesis": "H2", "verdict": "unclear", "detail": "no planned scenario 3 rates"})
     else:
-        top, low = rates[-1], rates[0]
+        top, low = max(rates[3]), min(rates[3])
         pairs = [(good, bad, compare(get(3, top, good), get(3, top, bad)))
                  for good in ("feedback", "wrr") for bad in ("rr", "lur")]
         right = [f"{g} < {b}" for g, b, (result, lower) in pairs if result == CLEAR and lower == "a"]
@@ -259,13 +271,14 @@ def hypotheses(table: dict) -> list[dict]:
         numbers = f"at {top:g} per s: clear {', '.join(right) or 'none'}" + (
             f"; gap {_gap(gap_top)} at {top:g} per s, {_gap(gap_low)} at {low:g} per s"
             if gap_top is not None and gap_low is not None else "")
-        short = [f"{g} or {b}" for g, b, (result, _) in pairs if result == UNKNOWN]
+        short = [f"{rule} at {rate:g} per s" for rate in sorted({top, low}, reverse=True) for rule in RULES
+                 if short_of(3, rate, rule)]
         if wrong:
             verdict = "not held"
             numbers += f"; clearly the other way: {', '.join(wrong)}"
         elif short:
             verdict = "unclear"
-            numbers += f"; fewer than 5 runs for {', '.join(short)}"
+            numbers += f"; fewer than {n} runs for {', '.join(short)}"
         elif not right:
             verdict = "not held"
             numbers += "; no pair differs clearly"
@@ -277,21 +290,20 @@ def hypotheses(table: dict) -> list[dict]:
 
     clear, unknown = [], []
     for s in (1, 2, 3):
-        rates = _rates(table, s)
-        if not rates:
+        if not rates[s]:
             unknown.append(f"scenario {s}")
             continue
-        where = f"scenario {s} at {rates[0]:g} per s"
-        unknown += [f"{rule} in {where}" for rule in RULES
-                    if sum(v is not None for v in get(s, rates[0], rule)) < RUNS_PER_CONDITION]
+        lightest = min(rates[s])
+        where = f"scenario {s} at {lightest:g} per s"
+        unknown += [f"{rule} in {where}" for rule in RULES if short_of(s, lightest, rule)]
         for a, b in itertools.combinations(RULES, 2):
-            result, lower = compare(get(s, rates[0], a), get(s, rates[0], b))
+            result, lower = compare(get(s, lightest, a), get(s, lightest, b))
             if result == CLEAR:
                 clear.append(f"{a if lower == 'a' else b} below {b if lower == 'a' else a} in {where}")
     if clear:
         verdicts.append({"hypothesis": "H3", "verdict": "not held", "detail": "; ".join(clear)})
     elif unknown:
-        verdicts.append({"hypothesis": "H3", "verdict": "unclear", "detail": "fewer than 5 runs for " + ", ".join(unknown)})
+        verdicts.append({"hypothesis": "H3", "verdict": "unclear", "detail": f"fewer than {n} runs for " + ", ".join(unknown)})
     else:
         verdicts.append({"hypothesis": "H3", "verdict": "held",
                          "detail": "no pair of rules differs clearly at the lightest rate of any scenario"})

@@ -216,7 +216,7 @@ It reads the ledger, takes the finished run of each round and condition, leaves 
 - `p95-against-rate.png` and `p95-per-size-class-scenario-2.png` and `-3.png`.
 - `report.md`: the run counts, flagged and missing runs, the commits the runs came from, H1 to H3 as held, not held, or unclear with the numbers, and the tables above.
 
-The rules for each verdict are in `hypotheses()` in `experiments/analysis/__init__.py` and in `notes/decisions.md`.
+The rules for each verdict are in `hypotheses()` in `experiments/analysis/__init__.py` and in `notes/decisions.md` (the 2026-11-24 row and the two 2026-12-12 rows). The planned rates come from `--config`, so a planned rate with no runs shows up as conditions with 0 runs in `conditions.csv`, as "unknown" pairs in `comparisons.csv`, and in the verdicts as missing runs, never as a different highest or lightest rate.
 
 ## Before running experiments
 

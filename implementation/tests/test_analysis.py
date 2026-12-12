@@ -121,8 +121,12 @@ def same_everywhere(scenarios=(1, 2, 3), rates=(1.0, 2.0, 3.0)):
     return {(s, r, rule): (100, 140) for s in scenarios for r in rates for rule in RULES}
 
 
+# The planned rates come from the config, as in dev.toml.
+PLANNED = {1: (1.0, 2.0, 3.0), 2: (1.0, 2.0, 3.0), 3: (1.0, 2.0, 3.0)}
+
+
 def verdict(name, table):
-    return next(v for v in analysis.hypotheses(table) if v["hypothesis"] == name)["verdict"]
+    return next(v for v in analysis.hypotheses(table, PLANNED) if v["hypothesis"] == name)["verdict"]
 
 
 def test_h1_is_held_when_feedback_and_least_unfinished_requests_overlap_in_scenarios_1_and_2():
@@ -201,6 +205,42 @@ def test_h3_is_held_when_no_pair_differs_clearly_at_the_lightest_rate_and_not_he
     table = p95s(same_everywhere())
     table[(3, 1.0, "wrr")] = []
     assert verdict("H3", table) == "unclear"
+
+
+def test_h2_is_unclear_when_a_lowest_rate_condition_has_fewer_than_five_runs():
+    # The gap at the lowest rate uses the medians there, so H2 needs five runs of every rule at it too.
+    table = p95s(h2_spec(top_good=(100, 140), top_bad=(300, 400)))
+    table[(3, 1.0, "rr")] = table[(3, 1.0, "rr")][:2]
+
+    assert verdict("H2", table) == "unclear"
+
+
+def without_rate(table, scenario, rate):
+    return {key: values for key, values in table.items() if key[:2] != (scenario, rate)}
+
+
+def test_a_planned_rate_with_no_runs_is_a_condition_with_0_runs_not_a_shift_of_the_highest_or_lightest_rate():
+    # From the runs alone, the highest scenario 3 rate would become 2.0 and H2 "not held",
+    # and the lightest scenario 2 rate would become 2.0 and H3 "held".
+    held = p95s(h2_spec(top_good=(100, 140), top_bad=(300, 400)))
+
+    assert verdict("H2", without_rate(held, 3, 3.0)) == "unclear"
+    assert verdict("H3", without_rate(held, 2, 1.0)) == "unclear"
+    assert verdict("H1", without_rate(held, 1, 2.0)) == "unclear"
+
+
+def test_conditions_and_comparisons_include_every_planned_condition_even_with_no_runs():
+    runs = [{**dict.fromkeys(analysis.METRICS), "scenario": 1, "rate": 1.0, "rule": "rr", "p95_all_ms": 100.0,
+             "rate_flag": False}]
+    rates = {1: (1.0, 2.0), 2: (), 3: ()}
+
+    rows = analysis.conditions(runs, rates)
+    pairs = analysis.comparisons(analysis.p95_table(runs), rates)
+
+    assert [(r["rate"], r["rule"], r["runs"]) for r in rows] == [
+        (1.0, "rr", 1), (1.0, "wrr", 0), (1.0, "lur", 0), (1.0, "feedback", 0),
+        (2.0, "rr", 0), (2.0, "wrr", 0), (2.0, "lur", 0), (2.0, "feedback", 0)]
+    assert {(r["rate"], r["result"]) for r in pairs} == {(1.0, "unknown"), (2.0, "unknown")}
 
 
 def test_condition_summary_gives_count_median_min_and_max_and_skips_missing_values():

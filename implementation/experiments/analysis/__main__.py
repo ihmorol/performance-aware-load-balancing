@@ -14,8 +14,8 @@ import sys
 import time
 from pathlib import Path
 
-from experiments.analysis import (CLEAR, RULE_NAMES, comparisons, conditions, hypotheses, load_runs, not_kept,
-                                  overhead, p95_table, provenance_problems)
+from experiments.analysis import (CLEAR, RULE_NAMES, RUNS_PER_CONDITION, comparisons, conditions, hypotheses,
+                                  load_runs, not_kept, overhead, p95_table, provenance_problems)
 from experiments.analysis import plots
 from experiments.orchestrate import IMPLEMENTATION, read_ledger
 from plb.config import ConfigError, config_hash, git_commit, load_config
@@ -40,7 +40,7 @@ def report(stage: str, results: Path, runs: list[dict], missing: list[str], cond
            dropped: list[str], warnings: list[str] = ()) -> str:
     commits = sorted({run["commit"] for run in runs})
     flagged = [run["run_id"] for run in runs if run["rate_flag"]]
-    short = [row for row in condition_rows if row["runs"] < 5]
+    short = [row for row in condition_rows if row["runs"] < RUNS_PER_CONDITION]
     lines = [f"# Analysis of the {stage} runs", "",
              f"Generated {time.strftime('%Y-%m-%d %H:%M')} from `{results}` by commit "
              f"{git_commit(IMPLEMENTATION)[:7]}. {len(runs)} runs in {len(condition_rows)} conditions."]
@@ -50,7 +50,7 @@ def report(stage: str, results: Path, runs: list[dict], missing: list[str], cond
               f"- Runs came from {len(commits)} commit(s): {', '.join(c[:7] for c in commits)}."
               + (" More than one commit means the code changed between runs; check before using them." if len(commits) > 1 else ""),
               *(f"- Warning: {warning}." for warning in warnings),
-              f"- Conditions with fewer than 5 runs: {len(short)}"
+              f"- Conditions with fewer than {RUNS_PER_CONDITION} runs: {len(short)}"
               + (" (" + "; ".join(f"scenario {r['scenario']}, {r['rate']:g} per s, {r['rule']}: {r['runs']}" for r in short) + ")" if short else "") + ".",
               f"- Runs flagged for missing their planned rate (kept, as the plan says): {len(flagged)}"
               + (" (" + ", ".join(flagged) + ")" if flagged else "") + ".",
@@ -102,9 +102,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--out", help="output folder; <results>/analysis by default")
     args = parser.parse_args(argv)
     try:
-        load_config(args.config, check_git=False)
+        config = load_config(args.config, check_git=False)
     except ConfigError as exc:
         parser.error(str(exc))
+    # The planned rates, so a rate with no runs counts as conditions with 0 runs.
+    rates = {s: getattr(config.rates, f"scenario{s}") for s in (1, 2, 3)}
+    unset = [f"rates.scenario{s}" for s, planned in rates.items() if planned is None]
+    if unset:
+        parser.error(f"the analysis takes the planned rates from the config; unset: {', '.join(unset)}")
     results = (IMPLEMENTATION / args.results).resolve()
     out = Path(args.out).resolve() if args.out else results / "analysis"
     if not (results / "ledger.csv").exists():
@@ -122,10 +127,10 @@ def main(argv: list[str] | None = None) -> None:
     if args.stage == "main" and problems:
         parser.error("these main runs are not one comparable set:\n" + "\n".join(f"- {p}" for p in problems))
     out.mkdir(parents=True, exist_ok=True)
-    condition_rows = conditions(runs)
+    condition_rows = conditions(runs, rates)
     table = p95_table(runs)
-    comparison_rows = comparisons(table)
-    verdicts = hypotheses(table)
+    comparison_rows = comparisons(table, rates)
+    verdicts = hypotheses(table, rates)
     overhead_rows = overhead(runs)
     write_csv(out / "runs.csv", runs)
     write_csv(out / "conditions.csv", condition_rows)
