@@ -1,0 +1,255 @@
+"""Week 6 analysis: from the main runs' raw files to per-condition ranges, H1 to H3, and the overhead table.
+
+    python -m experiments.analysis --results ../results [--stage main] [--out <dir>]
+
+It follows "Analysis" in paper/revised-proposal.md: each metric per run, then
+the median with min and max over the five runs of a condition. Two rules
+differ clearly only when their five-run ranges don't overlap. Requests are
+never pooled across runs, and nothing here claims significance.
+
+The rules that turn the ranges into held, not held, or unclear for H1 to H3
+are in hypotheses() and in notes/decisions.md. They were fixed before any
+main run.
+"""
+
+from __future__ import annotations
+
+import csv
+import itertools
+import json
+import statistics
+from pathlib import Path
+
+from experiments.orchestrate import SCENARIO_FOLDERS, stage_dir
+from plb.summary import FAILURES, SIZE_CLASSES, summarize
+
+RULES = ("rr", "wrr", "lur", "feedback")
+RULE_NAMES = {"rr": "round-robin", "wrr": "weighted round-robin", "lur": "least unfinished requests",
+              "feedback": "feedback"}
+CLEAR, NO_CLEAR, UNKNOWN = "clear", "no clear difference", "unknown"
+# The comparison rule is about five-run ranges. With fewer runs a range is narrower and a
+# clear difference easier to claim, so such a pair is "unknown" instead.
+RUNS_PER_CONDITION = 5
+
+
+def select_runs(ledger_rows: list[dict], stage: str) -> list[dict]:
+    """The run that finished for each round and condition of a stage, leaving out thrown-out runs."""
+    thrown_out = {row["run_id"] for row in ledger_rows if row["status"] == "thrown_out"}
+    chosen = {}
+    for row in ledger_rows:
+        if row["stage"] == stage and row["status"] == "finished" and row["run_id"] not in thrown_out:
+            key = (int(row["round"]), int(row["scenario"]), float(row["rate"]), row["rule"])
+            chosen[key] = row["run_id"]
+    return [{"round": r, "scenario": s, "rule": rule, "rate": rate, "run_id": run_id}
+            for (r, s, rate, rule), run_id in sorted(chosen.items())]
+
+
+def _read_csv(path: Path) -> list[dict]:
+    with open(path, newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def run_metrics(folder: Path) -> dict:
+    """One run's metrics, recomputed from its raw files with the same code that wrote summary.json."""
+    run = json.loads((folder / "loadgen.json").read_text(encoding="utf-8"))
+    metadata = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
+    s = summarize(_read_csv(folder / "generator.csv"), run, _read_csv(folder / "dispatcher.csv"), metadata)
+    by_class = s["p95_by_class_ms"] or {}
+    throttling = s["throttling"] or {}
+    return {
+        "mean_ms": s["mean_ms"], "p95_ms": s["p95_ms"],
+        **{f"p95_{name}_ms": by_class.get(name) for name in SIZE_CLASSES},
+        "throughput": s["throughput"], "offered_rate": s["offered_rate"],
+        "achieved_rate": s["achieved_rate"], "rate_flag": s["rate_flag"],
+        **{f"failed_{name}": s["failures"][name] for name in FAILURES},
+        "dispatcher_cpu_s": s["dispatcher_cpu_s"], "mean_select_ns": s["mean_select_ns"],
+        "probe_count": s["probe_count"],
+        "w2_nr_throttled": throttling.get("w2", {}).get("nr_throttled"),
+        "commit": metadata["commit"],
+    }
+
+
+def load_runs(results: Path, stage: str) -> tuple[list[dict], list[str]]:
+    """Every chosen run with its metrics, and a note for each run whose files are missing."""
+    runs, missing = [], []
+    for run in select_runs(_read_csv(results / "ledger.csv"), stage):
+        folder = stage_dir(results, stage) / SCENARIO_FOLDERS[run["scenario"]] / run["run_id"]
+        try:
+            runs.append({**run, **run_metrics(folder)})
+        except FileNotFoundError as exc:
+            missing.append(f"{run['run_id']}: {Path(exc.filename).name} is missing")
+    return runs, missing
+
+
+def spread(values) -> dict:
+    """Count, median, min, and max of the values that are known."""
+    known = [v for v in values if v is not None]
+    if not known:
+        return {"n": 0, "median": None, "min": None, "max": None}
+    return {"n": len(known), "median": statistics.median(known), "min": min(known), "max": max(known)}
+
+
+METRICS = ("p95_ms", "mean_ms", "p95_small_ms", "p95_medium_ms", "p95_large_ms", "throughput", "achieved_rate",
+           "failed_rejected", "failed_expired", "failed_timeout", "failed_error", "dispatcher_cpu_s",
+           "mean_select_ns", "probe_count", "w2_nr_throttled")
+
+
+def conditions(runs: list[dict]) -> list[dict]:
+    """One row per scenario, rate, and rule: the number of runs, then median, min, and max of each metric."""
+    rows = []
+    key = lambda run: (run["scenario"], run["rate"], RULES.index(run["rule"]))
+    for (scenario, rate, _), group in itertools.groupby(sorted(runs, key=key), key=key):
+        group = list(group)
+        row = {"scenario": scenario, "rate": rate, "rule": group[0]["rule"], "runs": len(group),
+               "flagged": sum(bool(run["rate_flag"]) for run in group)}
+        for metric in METRICS:
+            stats = spread(run[metric] for run in group)
+            row.update({f"{metric}_median": stats["median"], f"{metric}_min": stats["min"],
+                        f"{metric}_max": stats["max"]})
+        rows.append(row)
+    return rows
+
+
+def compare(a, b) -> tuple[str, str | None]:
+    """("clear", "a" or "b" for the lower one) when the ranges don't overlap, else no clear difference.
+
+    "unknown" when either side has fewer than RUNS_PER_CONDITION runs with a value.
+    """
+    a, b = [v for v in a if v is not None], [v for v in b if v is not None]
+    if len(a) < RUNS_PER_CONDITION or len(b) < RUNS_PER_CONDITION:
+        return UNKNOWN, None
+    if max(a) < min(b):
+        return CLEAR, "a"
+    if max(b) < min(a):
+        return CLEAR, "b"
+    return NO_CLEAR, None
+
+
+def p95_table(runs: list[dict]) -> dict:
+    """{(scenario, rate, rule): [p95 of each run]}"""
+    table: dict = {}
+    for run in runs:
+        table.setdefault((run["scenario"], run["rate"], run["rule"]), []).append(run["p95_ms"])
+    return table
+
+
+def comparisons(table: dict) -> list[dict]:
+    rows = []
+    for scenario, rate in sorted({(s, r) for s, r, _ in table}):
+        for a, b in itertools.combinations(RULES, 2):
+            result, lower = compare(table.get((scenario, rate, a), []), table.get((scenario, rate, b), []))
+            rows.append({"scenario": scenario, "rate": rate, "rule_a": a, "rule_b": b, "result": result,
+                         "lower": {"a": a, "b": b}.get(lower, "")})
+    return rows
+
+
+def _rates(table: dict, scenario: int) -> list[float]:
+    return sorted({rate for s, rate, _ in table if s == scenario})
+
+
+def _median(values) -> float | None:
+    return spread(values)["median"]
+
+
+def hypotheses(table: dict) -> list[dict]:
+    """H1 to H3 from paper/revised-proposal.md, each held, not held, or unclear, with the reason.
+
+    H1: in scenarios 1 and 2, feedback and least unfinished requests show no clear
+        difference. Held when the two never differ clearly; not held when they do
+        at any rate; unclear when a condition has fewer than five runs.
+    H2: in scenario 3, feedback and weighted round-robin have lower p95 than
+        round-robin and least unfinished requests, with a larger gap at the highest
+        rate. At the highest rate, held when all four pairs differ clearly in that
+        direction and the gap (lower of the rr and lur medians minus the higher of
+        the feedback and wrr medians) is larger than at the lowest rate; not held
+        when any pair differs clearly the other way or no pair differs clearly;
+        unclear otherwise.
+    H3: at the lightest rate of each scenario, no pair of rules differs clearly.
+        Held when none does; not held when any does; unclear when a condition has
+        fewer than five runs.
+    """
+    get = lambda s, r, rule: table.get((s, r, rule), [])
+    verdicts = []
+
+    results = [(s, r, compare(get(s, r, "feedback"), get(s, r, "lur"))) for s in (1, 2) for r in _rates(table, s)]
+    clear = [f"scenario {s} at {r:g} per s" for s, r, (result, _) in results if result == CLEAR]
+    unknown = [f"scenario {s} at {r:g} per s" for s, r, (result, _) in results if result == UNKNOWN]
+    if clear:
+        verdicts.append({"hypothesis": "H1", "verdict": "not held", "detail": "clear difference in " + ", ".join(clear)})
+    elif unknown or not results:
+        verdicts.append({"hypothesis": "H1", "verdict": "unclear", "detail": "fewer than 5 runs for " + (", ".join(unknown) or "scenarios 1 and 2")})
+    else:
+        verdicts.append({"hypothesis": "H1", "verdict": "held",
+                         "detail": f"no clear difference in all {len(results)} conditions of scenarios 1 and 2"})
+
+    rates = _rates(table, 3)
+    if not rates:
+        verdicts.append({"hypothesis": "H2", "verdict": "unclear", "detail": "no scenario 3 runs"})
+    else:
+        top, low = rates[-1], rates[0]
+        pairs = [(good, bad, compare(get(3, top, good), get(3, top, bad)))
+                 for good in ("feedback", "wrr") for bad in ("rr", "lur")]
+        right = [f"{g} < {b}" for g, b, (result, lower) in pairs if result == CLEAR and lower == "a"]
+        wrong = [f"{g} > {b}" for g, b, (result, lower) in pairs if result == CLEAR and lower == "b"]
+
+        def gap(rate):
+            medians = {rule: _median(get(3, rate, rule)) for rule in RULES}
+            if None in medians.values():
+                return None
+            return min(medians["rr"], medians["lur"]) - max(medians["feedback"], medians["wrr"])
+
+        gap_top, gap_low = gap(top), gap(low)
+        numbers = f"at {top:g} per s: clear {', '.join(right) or 'none'}" + (
+            f"; gap {gap_top:.1f} ms at {top:g} per s, {gap_low:.1f} ms at {low:g} per s"
+            if gap_top is not None and gap_low is not None else "")
+        short = [f"{g} or {b}" for g, b, (result, _) in pairs if result == UNKNOWN]
+        if wrong:
+            verdict = "not held"
+            numbers += f"; clearly the other way: {', '.join(wrong)}"
+        elif short:
+            verdict = "unclear"
+            numbers += f"; fewer than 5 runs for {', '.join(short)}"
+        elif not right:
+            verdict = "not held"
+            numbers += "; no pair differs clearly"
+        elif len(right) == 4 and gap_top is not None and gap_low is not None and gap_top > gap_low:
+            verdict = "held"
+        else:
+            verdict = "unclear"
+        verdicts.append({"hypothesis": "H2", "verdict": verdict, "detail": numbers})
+
+    clear, unknown = [], []
+    for s in (1, 2, 3):
+        rates = _rates(table, s)
+        if not rates:
+            unknown.append(f"scenario {s}")
+            continue
+        where = f"scenario {s} at {rates[0]:g} per s"
+        unknown += [f"{rule} in {where}" for rule in RULES
+                    if sum(v is not None for v in get(s, rates[0], rule)) < RUNS_PER_CONDITION]
+        for a, b in itertools.combinations(RULES, 2):
+            result, lower = compare(get(s, rates[0], a), get(s, rates[0], b))
+            if result == CLEAR:
+                clear.append(f"{a if lower == 'a' else b} below {b if lower == 'a' else a} in {where}")
+    if clear:
+        verdicts.append({"hypothesis": "H3", "verdict": "not held", "detail": "; ".join(clear)})
+    elif unknown:
+        verdicts.append({"hypothesis": "H3", "verdict": "unclear", "detail": "fewer than 5 runs for " + ", ".join(unknown)})
+    else:
+        verdicts.append({"hypothesis": "H3", "verdict": "held",
+                         "detail": "no pair of rules differs clearly at the lightest rate of any scenario"})
+    return verdicts
+
+
+def overhead(runs: list[dict]) -> list[dict]:
+    """Per scenario and rule: dispatcher CPU seconds, mean select time, and probe count over all its runs."""
+    rows = []
+    key = lambda run: (run["scenario"], RULES.index(run["rule"]))
+    for (scenario, _), group in itertools.groupby(sorted(runs, key=key), key=key):
+        group = list(group)
+        row = {"scenario": scenario, "rule": group[0]["rule"], "runs": len(group)}
+        for metric in ("dispatcher_cpu_s", "mean_select_ns", "probe_count"):
+            stats = spread(run[metric] for run in group)
+            row.update({f"{metric}_median": stats["median"], f"{metric}_min": stats["min"], f"{metric}_max": stats["max"]})
+        rows.append(row)
+    return rows

@@ -190,6 +190,27 @@ The rates above are examples, not chosen values. Each step writes its data to a 
 
 On the SSH backend every run also checks that the two workers have the same CPU model and vCPU count and that all three VMs run this machine's commit.
 
+## Analysis
+
+The week 6 analysis turns a stage's runs into the paper's tables and figures (#25). It needs the plot libraries, which only the analysis machine installs:
+
+```bash
+pip install -r requirements-analysis.txt
+python -m experiments.analysis --results ../results               # the main runs
+python -m experiments.analysis --results local/results-rounds --stage pilot   # laptop rounds, for trying it
+```
+
+It reads the ledger, takes the finished run of each round and condition, leaves out thrown-out runs, and recomputes every run's metrics from its raw files with `plb.summary`. It writes to `<results>/analysis` (or `--out`):
+
+- `runs.csv`: one row per run.
+- `conditions.csv`: per scenario, rate, and rule, the number of runs and the median, min, and max of each metric.
+- `comparisons.csv`: every pair of rules per scenario and rate, "clear" only when their p95 ranges don't overlap. A pair is "unknown" when either side has fewer than 5 runs, because a narrower range would make a clear difference easier to claim.
+- `overhead.csv`: dispatcher CPU time, mean select time, and probe count per scenario and rule.
+- `p95-against-rate.png` and `p95-per-size-class-scenario-2.png` and `-3.png`.
+- `report.md`: the run counts, flagged and missing runs, the commits the runs came from, H1 to H3 as held, not held, or unclear with the numbers, and the tables above.
+
+The rules for each verdict are in `hypotheses()` in `experiments/analysis/__init__.py` and in `notes/decisions.md`.
+
 ## Before running experiments
 
 Work through [notes/open-questions.md](../notes/open-questions.md) first. It lists every parameter the proposal left open, with the method already settled and the value the pilot still has to fix: request rates, run length, image classes, weights, EWMA weight, CPU quota, queue capacity, timeouts. Record each value in `notes/decisions.md` and in the config before the main runs. Do not tune settings after seeing results.

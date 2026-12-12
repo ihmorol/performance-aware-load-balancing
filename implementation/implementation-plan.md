@@ -98,7 +98,7 @@ For each scenario, run a calibration with that scenario's image mix and measure 
 
 ## Week 6: analysis
 
-Scripts in `implementation/experiments/analysis/` read only raw CSVs.
+Scripts in `implementation/experiments/analysis/` read only raw CSVs. Built in #25; `python -m experiments.analysis` writes every item below.
 
 1. Per run: mean and p95 (percentile method named in the paper), p95 per size class for scenarios 2 and 3, successful throughput, failures by type, achieved rate, dispatcher CPU time, mean select time, probe count, throttling counters.
 2. Per condition: median of five runs with min and max.
