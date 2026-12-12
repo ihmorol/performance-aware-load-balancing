@@ -32,7 +32,7 @@ The `plb` user comes from the SSH key added in phase 5 (`ssh-keys="plb:KEY"`). G
 
 Follow "Azure for Students, if no card works" in [../cloud-deployment.md](../cloud-deployment.md). Create the four VMs with the administrator name `plb`, in one virtual network and subnet, with the fixed private addresses above. Allow SSH only from your own IP address. The network's default rules allow all traffic inside the virtual network, so the service ports need no extra rule.
 
-The free sizes are burstable. Record each VM's "CPU Credits Remaining" metric before and after every pilot and main run, and stop when it gets low. Reading it 180 times by hand isn't practical, so after each session open the metric for that session's time range in Azure Monitor, one chart per VM, and compare it with the start and end times in `results/ledger.csv`. Mark any run during which a VM ran out of credits as thrown out, with that reason (`experiments.orchestrate throw-out`).
+The free sizes are burstable. Record each VM's "CPU Credits Remaining" metric before and after every pilot and main run, and stop when it gets low. Reading it 180 times by hand isn't practical, so after each session open the metric for that session's time range in Azure Monitor, one chart per VM, and compare it with the start and end times in `results/ledger.csv`. Mark any run during which a VM ran out of credits as thrown out, with that reason (`experiments.orchestrate throw-out --stage pilot` or `--stage main`).
 
 ## VM install
 

@@ -32,6 +32,17 @@ def test_the_ledger_gives_each_rounds_finished_run_and_leaves_out_thrown_out_and
     ]
 
 
+def test_a_thrown_out_pilot_run_does_not_hide_the_main_run_with_the_same_id():
+    rows = ledger(
+        ("pilot", "1", "2", "rr", "2.0", "1", "r1-s2-rr-2-a1", "finished"),
+        ("main", "1", "2", "rr", "2.0", "1", "r1-s2-rr-2-a1", "finished"),
+        ("pilot", "1", "2", "rr", "2.0", "1", "r1-s2-rr-2-a1", "thrown_out"),
+    )
+
+    assert [run["run_id"] for run in analysis.select_runs(rows, "main")] == ["r1-s2-rr-2-a1"]
+    assert analysis.select_runs(rows, "pilot") == []
+
+
 def test_two_finished_runs_of_one_round_and_condition_are_an_error_not_a_silent_pick():
     rows = ledger(
         ("main", "1", "2", "lur", "2.0", "1", "r1-s2-lur-2-a1", "finished"),

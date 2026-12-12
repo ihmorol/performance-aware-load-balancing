@@ -39,10 +39,11 @@ def select_runs(ledger_rows: list[dict], stage: str) -> list[dict]:
     Two finished runs of one round and condition raise ValueError: picking one
     would hide the other, so a person throws one out, with the reason.
     """
-    thrown_out = {row["run_id"] for row in ledger_rows if row["status"] == "thrown_out"}
+    # By stage too: pilot and main runs share the ledger and the run id pattern.
+    thrown_out = {(row["stage"], row["run_id"]) for row in ledger_rows if row["status"] == "thrown_out"}
     chosen = {}
     for row in ledger_rows:
-        if row["stage"] == stage and row["status"] == "finished" and row["run_id"] not in thrown_out:
+        if row["stage"] == stage and row["status"] == "finished" and (stage, row["run_id"]) not in thrown_out:
             key = (int(row["round"]), int(row["scenario"]), float(row["rate"]), row["rule"])
             if key in chosen:
                 raise ValueError(f"round {key[0]}, scenario {key[1]}, {key[2]:g} per s, {key[3]} has two finished "

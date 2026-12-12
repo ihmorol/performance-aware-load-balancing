@@ -11,7 +11,7 @@ import pytest
 from experiments.backend import Backend
 from experiments.backends import BACKENDS
 from experiments.local_backend import LocalBackend, is_healthy
-from experiments.orchestrate import Condition, run_condition, run_round
+from experiments.orchestrate import Condition, append_ledger, run_condition, run_round
 from experiments.orchestrate import main as orchestrate_main
 from plb.config import RatesConfig, load_config
 from plb.rows import DISPATCHER_LOG_COLUMNS, GENERATOR_LOG_COLUMNS, WORKER_LOG_COLUMNS
@@ -310,7 +310,7 @@ def test_throw_out_only_appends_a_thrown_out_row(tmp_path):
     config = load_config(DEV_CONFIG)
     run_condition(config, DEV_CONFIG, tmp_path, 1, Condition(1, "rr", 1.0), 1, FakeBackend(), load=fake_load)
 
-    orchestrate_main(["throw-out", "--results", str(tmp_path), "--run-id", "r1-s1-rr-1-a1",
+    orchestrate_main(["throw-out", "--results", str(tmp_path), "--stage", "pilot", "--run-id", "r1-s1-rr-1-a1",
                       "--reason", "host was busy"])
 
     rows = read_ledger(tmp_path)
@@ -318,6 +318,27 @@ def test_throw_out_only_appends_a_thrown_out_row(tmp_path):
     assert {k: rows[2][k] for k in ("stage", "round", "scenario", "rule", "rate", "attempt", "run_id", "reason")} == {
         "stage": "pilot", "round": "1", "scenario": "1", "rule": "rr", "rate": "1.0", "attempt": "1",
         "run_id": "r1-s1-rr-1-a1", "reason": "host was busy"}
+
+
+def test_throwing_out_a_pilot_run_leaves_the_main_run_with_the_same_id_alone(tmp_path, capsys):
+    # Pilot and main runs share the ledger and the run id pattern.
+    run_condition(load_config(DEV_CONFIG), DEV_CONFIG, tmp_path, 1, Condition(1, "rr", 1.0), 1, FakeBackend(),
+                  load=fake_load)
+    main_run = {"stage": "main", "round": 1, "scenario": 1, "rule": "rr", "rate": "1.0", "attempt": 1,
+                "run_id": "r1-s1-rr-1-a1", "reason": ""}
+    append_ledger(tmp_path, {**main_run, "status": "started"})
+    append_ledger(tmp_path, {**main_run, "status": "finished"})
+
+    orchestrate_main(["throw-out", "--results", str(tmp_path), "--stage", "pilot", "--run-id", "r1-s1-rr-1-a1",
+                      "--reason", "pilot try"])
+    rows = read_ledger(tmp_path)
+    assert (rows[-1]["stage"], rows[-1]["status"], rows[-1]["reason"]) == ("pilot", "thrown_out", "pilot try")
+
+    with pytest.raises(SystemExit):
+        orchestrate_main(["throw-out", "--results", str(tmp_path), "--stage", "main", "--run-id", "r1-s1-rr-1-a2",
+                          "--reason", "not a main run"])
+    assert "r1-s1-rr-1-a2 is not a main run" in capsys.readouterr().err
+    assert len(read_ledger(tmp_path)) == len(rows)
 
 
 def test_a_health_reply_is_ok_on_200_waits_while_warming_up_and_fails_after_a_failed_warm_up():

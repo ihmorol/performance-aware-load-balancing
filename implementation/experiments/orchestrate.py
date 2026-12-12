@@ -4,7 +4,7 @@
         --scenario 2 --rule feedback --rate 2 --round 0 --results local/results
     python -m experiments.orchestrate round --backend local --config config/dev.toml \\
         --round 1 --run-length 5 --results local/results
-    python -m experiments.orchestrate throw-out --run-id r1-s2-feedback-2-a1 \\
+    python -m experiments.orchestrate throw-out --stage main --run-id r1-s2-feedback-2-a1 \\
         --reason "..." --results local/results
 
 The steps of one run follow "Orchestrator" in implementation/spec.md. Each
@@ -295,15 +295,17 @@ def main(argv: list[str] | None = None) -> None:
     run_parser.add_argument("--scenario", type=int, required=True, choices=(1, 2, 3))
     run_parser.add_argument("--rule", required=True, choices=RULES)
     run_parser.add_argument("--rate", type=float, required=True, help="requests per second")
+    throw_parser.add_argument("--stage", required=True, choices=("pilot", "main"),
+                              help="stage of the run; pilot and main runs can share a run id")
     throw_parser.add_argument("--run-id", required=True)
     throw_parser.add_argument("--reason", required=True)
     args = parser.parse_args(argv)
     results = IMPLEMENTATION / args.results
 
     if args.command == "throw-out":
-        rows = [row for row in read_ledger(results) if row["run_id"] == args.run_id]
+        rows = [row for row in read_ledger(results) if row["run_id"] == args.run_id and row["stage"] == args.stage]
         if not rows:
-            parser.error(f"run id {args.run_id} is not in {results / 'ledger.csv'}")
+            parser.error(f"{args.run_id} is not a {args.stage} run in {results / 'ledger.csv'}")
         run = {key: rows[-1][key] for key in LEDGER_COLUMNS if key not in ("timestamp_unix_s", "status", "reason")}
         append_ledger(results, {**run, "status": "thrown_out", "reason": args.reason})
         return

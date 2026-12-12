@@ -129,7 +129,7 @@ python -m experiments.orchestrate run --backend local --config config/dev.toml \
     --scenario 2 --rule feedback --rate 2 --round 0 --results local/results
 python -m experiments.orchestrate round --backend local --config config/dev.toml \
     --round 1 --run-length 5 --results local/results
-python -m experiments.orchestrate throw-out --run-id r1-s2-feedback-2-a1 \
+python -m experiments.orchestrate throw-out --stage main --run-id r1-s2-feedback-2-a1 \
     --reason "..." --results local/results
 ```
 
@@ -165,7 +165,7 @@ Run folders:
 
 The scenario folders are `scenario-1-uniform`, `scenario-2-mixed`, and `scenario-3-degraded-worker`, as in [results/README.md](../results/README.md). Each run folder holds `schedule.csv`, `generator.csv`, `loadgen.json`, `dispatcher.csv`, `worker-w1.csv`, `worker-w2.csv`, `sampler-host.csv`, `sampler-dispatcher.csv`, `sampler-w1.csv`, `sampler-w2.csv`, `metadata.json`, and `summary.json`.
 
-`throw-out` appends a `thrown_out` row with the reason for a run already in the ledger. It changes nothing else.
+`throw-out` appends a `thrown_out` row with the reason for a run already in the ledger. It changes nothing else. `--stage` is required, because pilot and main runs share the ledger and the run id pattern: the run id must be in that stage, the row carries that stage, and the analysis leaves out a thrown-out run only in its own stage.
 
 ## Pilot tools
 
