@@ -159,8 +159,12 @@ class Config:
     ssh: SshConfig = SshConfig()
 
 
-def load_config(path: str | Path) -> Config:
-    """Read a config file and check it against the schema and its stage."""
+def load_config(path: str | Path, check_git: bool = True) -> Config:
+    """Read a config file and check it against the schema and its stage.
+
+    check_git=False skips the main stage's git checks. The analysis uses it: it
+    needs a frozen config's values and hash, not a clean tree where it runs.
+    """
     path = Path(path)
     try:
         # utf-8-sig also reads a file that starts with a BOM, which Windows
@@ -180,7 +184,8 @@ def load_config(path: str | Path) -> Config:
         unset = _unset_keys(config)
         if unset:
             raise ConfigError(f"{path}: main stage needs every value set; unset: {', '.join(unset)}")
-        _require_clean_git(path)
+        if check_git:
+            _require_clean_git(path)
     return config
 
 

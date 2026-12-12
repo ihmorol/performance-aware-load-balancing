@@ -1,6 +1,6 @@
 """Week 6 analysis: from the main runs' raw files to per-condition ranges, H1 to H3, and the overhead table.
 
-    python -m experiments.analysis --results ../results [--stage main] [--out <dir>]
+    python -m experiments.analysis --results ../results --config <file> [--stage main] [--out <dir>]
 
 It follows "Analysis" in paper/revised-proposal.md: each metric per run, then
 the median with min and max over the five runs of a condition. Two rules
@@ -91,7 +91,8 @@ def run_metrics(folder: Path) -> dict:
         "dispatcher_cpu_s": s["dispatcher_cpu_s"], "mean_select_ns": s["mean_select_ns"],
         "probe_count": s["probe_count"],
         "w2_nr_throttled": throttling.get("w2", {}).get("nr_throttled"),
-        "commit": metadata["commit"],
+        "commit": metadata["commit"], "config_hash": metadata["config_hash"],
+        "stage": metadata["stage"], "backend": metadata["backend"],
     }
 
 
@@ -105,6 +106,27 @@ def load_runs(results: Path, stage: str) -> tuple[list[dict], list[str]]:
         except FileNotFoundError as exc:
             missing.append(f"{run['run_id']}: {Path(exc.filename).name} is missing")
     return runs, missing
+
+
+def provenance_problems(runs: list[dict], stage: str, config_hash: str) -> list[str]:
+    """Why the runs may not be one comparable set: more than one commit or config hash, a
+    config hash that isn't the given config's, or (main stage) a run made in another stage
+    or not on the ssh backend. The main stage refuses to go on with any of these."""
+    problems = []
+    commits = sorted({run["commit"] for run in runs})
+    if len(commits) > 1:
+        problems.append(f"the runs come from {len(commits)} commits: {', '.join(c[:7] for c in commits)}")
+    hashes = sorted({run["config_hash"] for run in runs})
+    if len(hashes) > 1:
+        problems.append(f"the runs come from {len(hashes)} config hashes: {', '.join(h[:12] for h in hashes)}")
+    other = [h[:12] for h in hashes if h != config_hash]
+    if other:
+        problems.append(f"config hash {', '.join(other)} is not the hash of the given config, {config_hash[:12]}")
+    if stage == "main":
+        problems += [f"{run['run_id']} was not a main run on the ssh backend "
+                     f"(stage {run['stage']}, backend {run['backend']})"
+                     for run in runs if (run["stage"], run["backend"]) != ("main", "ssh")]
+    return problems
 
 
 def spread(values) -> dict:

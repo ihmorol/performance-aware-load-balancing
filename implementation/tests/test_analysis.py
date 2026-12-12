@@ -1,10 +1,18 @@
 import csv
+import json
 import math
+from pathlib import Path
 
 import pytest
 
 from experiments import analysis
+from experiments.analysis.__main__ import main as analysis_main
 from experiments.analysis.__main__ import ms, report, write_csv
+from experiments.orchestrate import SCENARIO_FOLDERS, append_ledger, stage_dir
+from plb.config import config_hash
+from plb.rows import DISPATCHER_LOG_COLUMNS
+
+DEV_CONFIG = Path(__file__).resolve().parents[1] / "config" / "dev.toml"
 
 RULES = ("rr", "wrr", "lur", "feedback")
 
@@ -205,3 +213,61 @@ def test_h2_is_unclear_not_not_held_when_a_top_rate_condition_has_fewer_than_fiv
     for rule in RULES:  # every top-rate condition short, so no pair can be compared
         table[(3, 3.0, rule)] = table[(3, 3.0, rule)][:3]
     assert verdict("H2", table) == "unclear"
+
+
+def write_run(results, stage, run_id, scenario=1, rule="rr", rate=1.0, round_=1, **metadata):
+    """A finished run in the ledger and a run folder with three successes, as the orchestrator leaves them."""
+    folder = stage_dir(results, stage) / SCENARIO_FOLDERS[scenario] / run_id
+    folder.mkdir(parents=True)
+    rows = [{"request_id": f"r{i}", "planned_offset_s": f"{i}.0", "actual_offset_s": f"{i}.0", "send_lag_ms": "0.0",
+             "size_class": "medium", "outcome": "success", "response_ms": f"{100 + i}.0"} for i in (2, 3, 4)]
+    write_csv(folder / "generator.csv", rows)
+    (folder / "dispatcher.csv").write_text(",".join(DISPATCHER_LOG_COLUMNS) + "\n", encoding="utf-8")
+    (folder / "loadgen.json").write_text(json.dumps({
+        "run_id": run_id, "rule": rule, "scenario": scenario, "rate": rate, "round": round_, "length_s": 5.0,
+        "dropped_window_s": 1.0, "achieved_rate_tolerance": 0.5}), encoding="utf-8")
+    (folder / "metadata.json").write_text(json.dumps({
+        "commit": "a" * 40, "config_hash": config_hash(DEV_CONFIG), "stage": stage, "backend": "ssh",
+        "cpu_stat": "unsupported", "dispatcher_cpu_s": {"start": 0.0, "end": 1.0}, **metadata}), encoding="utf-8")
+    row = {"stage": stage, "round": round_, "scenario": scenario, "rule": rule, "rate": str(rate), "attempt": 1,
+           "run_id": run_id, "reason": ""}
+    append_ledger(results, {**row, "status": "started"})
+    append_ledger(results, {**row, "status": "finished"})
+
+
+@pytest.mark.parametrize("second_run, problem", [
+    ({"commit": "b" * 40}, "2 commits"),
+    ({"config_hash": "0" * 64}, "2 config hashes"),
+    ({"backend": "local"}, "r1-s1-wrr-1-a1 was not a main run on the ssh backend"),
+])
+def test_main_runs_from_mixed_code_or_configs_or_another_backend_are_refused(tmp_path, capsys, second_run, problem):
+    write_run(tmp_path, "main", "r1-s1-rr-1-a1")
+    write_run(tmp_path, "main", "r1-s1-wrr-1-a1", rule="wrr", **second_run)
+
+    with pytest.raises(SystemExit) as stopped:
+        analysis_main(["--results", str(tmp_path), "--stage", "main", "--config", str(DEV_CONFIG)])
+
+    assert stopped.value.code != 0
+    assert problem in capsys.readouterr().err
+    assert not (tmp_path / "analysis").exists()
+
+
+def test_main_runs_whose_config_hash_is_not_the_given_configs_are_refused(tmp_path, capsys):
+    write_run(tmp_path, "main", "r1-s1-rr-1-a1", config_hash="0" * 64)
+
+    with pytest.raises(SystemExit):
+        analysis_main(["--results", str(tmp_path), "--stage", "main", "--config", str(DEV_CONFIG)])
+
+    assert "not the hash of " in capsys.readouterr().err
+
+
+def test_pilot_runs_from_mixed_configs_are_analysed_with_a_warning(tmp_path):
+    write_run(tmp_path, "pilot", "r1-s1-rr-1-a1")
+    write_run(tmp_path, "pilot", "r1-s1-wrr-1-a1", rule="wrr", config_hash="0" * 64, backend="local")
+
+    analysis_main(["--results", str(tmp_path), "--stage", "pilot", "--config", str(DEV_CONFIG)])
+
+    text = (tmp_path / "analysis" / "report.md").read_text(encoding="utf-8")
+    assert "- Warning: the runs come from 2 config hashes" in text
+    with open(tmp_path / "analysis" / "runs.csv", newline="", encoding="utf-8") as f:
+        assert {row["config_hash"][:1] for row in csv.DictReader(f)} == {"0", config_hash(DEV_CONFIG)[:1]}

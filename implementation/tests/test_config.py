@@ -66,6 +66,14 @@ def test_main_stage_with_uncommitted_changes_raises(tmp_path):
         load_config(path)
 
 
+def test_the_analysis_can_read_a_main_stage_config_in_a_dirty_tree(tmp_path):
+    # It needs the frozen values and hash, not a clean tree on the analysis laptop.
+    path = committed_repo(tmp_path, full_main_config_text())
+    (tmp_path / "code.py").write_text("x = 2\n", encoding="utf-8")
+
+    assert load_config(path, check_git=False).stage == "main"
+
+
 def test_a_config_saved_with_a_utf8_bom_loads(tmp_path):
     # Windows PowerShell 5.1 writes a BOM with Set-Content -Encoding utf8.
     path = committed_repo(tmp_path, "")

@@ -1,4 +1,4 @@
-"""python -m experiments.analysis --results ../results [--stage main] [--out <dir>]
+"""python -m experiments.analysis --results ../results --config <config the runs used> [--stage main] [--out <dir>]
 
 Writes runs.csv, conditions.csv, comparisons.csv, overhead.csv, the figures,
 and report.md into --out (default: <results>/analysis). Reads only the ledger
@@ -15,10 +15,10 @@ import time
 from pathlib import Path
 
 from experiments.analysis import (CLEAR, RULE_NAMES, comparisons, conditions, hypotheses, load_runs, not_kept,
-                                  overhead, p95_table)
+                                  overhead, p95_table, provenance_problems)
 from experiments.analysis import plots
 from experiments.orchestrate import IMPLEMENTATION, read_ledger
-from plb.config import git_commit
+from plb.config import ConfigError, config_hash, git_commit, load_config
 
 
 def write_csv(path: Path, rows: list[dict]) -> None:
@@ -37,7 +37,7 @@ def ms(value) -> str:
 
 def report(stage: str, results: Path, runs: list[dict], missing: list[str], condition_rows: list[dict],
            comparison_rows: list[dict], verdicts: list[dict], overhead_rows: list[dict], figures: list[str],
-           dropped: list[str]) -> str:
+           dropped: list[str], warnings: list[str] = ()) -> str:
     commits = sorted({run["commit"] for run in runs})
     flagged = [run["run_id"] for run in runs if run["rate_flag"]]
     short = [row for row in condition_rows if row["runs"] < 5]
@@ -49,6 +49,7 @@ def report(stage: str, results: Path, runs: list[dict], missing: list[str], cond
     lines += ["", "## Runs", "",
               f"- Runs came from {len(commits)} commit(s): {', '.join(c[:7] for c in commits)}."
               + (" More than one commit means the code changed between runs; check before using them." if len(commits) > 1 else ""),
+              *(f"- Warning: {warning}." for warning in warnings),
               f"- Conditions with fewer than 5 runs: {len(short)}"
               + (" (" + "; ".join(f"scenario {r['scenario']}, {r['rate']:g} per s, {r['rule']}: {r['runs']}" for r in short) + ")" if short else "") + ".",
               f"- Runs flagged for missing their planned rate (kept, as the plan says): {len(flagged)}"
@@ -97,8 +98,13 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Analyse the runs of one stage.")
     parser.add_argument("--results", default="../results", help="results folder, relative to implementation/")
     parser.add_argument("--stage", default="main", choices=("main", "pilot"))
+    parser.add_argument("--config", required=True, help="the config TOML file the runs used")
     parser.add_argument("--out", help="output folder; <results>/analysis by default")
     args = parser.parse_args(argv)
+    try:
+        load_config(args.config, check_git=False)
+    except ConfigError as exc:
+        parser.error(str(exc))
     results = (IMPLEMENTATION / args.results).resolve()
     out = Path(args.out).resolve() if args.out else results / "analysis"
     if not (results / "ledger.csv").exists():
@@ -111,6 +117,10 @@ def main(argv: list[str] | None = None) -> None:
     if not runs:
         print(f"no finished {args.stage} runs in {results / 'ledger.csv'}", file=sys.stderr)
         sys.exit(1)
+    problems = provenance_problems(runs, args.stage, config_hash(args.config))
+    # Pilot runs can come from several configs; main runs must be one set.
+    if args.stage == "main" and problems:
+        parser.error("these main runs are not one comparable set:\n" + "\n".join(f"- {p}" for p in problems))
     out.mkdir(parents=True, exist_ok=True)
     condition_rows = conditions(runs)
     table = p95_table(runs)
@@ -129,8 +139,8 @@ def main(argv: list[str] | None = None) -> None:
             figures.append(f"p95-per-size-class-scenario-{scenario}.png")
             plots.p95_per_size_class(runs, scenario, out / figures[-1])
     (out / "report.md").write_text(report(args.stage, results, runs, missing, condition_rows, comparison_rows,
-                                          verdicts, overhead_rows, figures, not_kept(read_ledger(results), args.stage)),
-                                   encoding="utf-8")
+                                          verdicts, overhead_rows, figures, not_kept(read_ledger(results), args.stage),
+                                          problems), encoding="utf-8")
     for v in verdicts:
         print(f"{v['hypothesis']}: {v['verdict']} ({v['detail']})")
     print(f"wrote {len(runs)} runs, {len(figures)} figures, and report.md to {out}")

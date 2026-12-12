@@ -201,13 +201,15 @@ The week 6 analysis turns a stage's runs into the paper's tables and figures (#2
 
 ```bash
 pip install -r requirements-analysis.txt
-python -m experiments.analysis --results ../results               # the main runs
-python -m experiments.analysis --results local/results-rounds --stage pilot   # laptop rounds, for trying it
+python -m experiments.analysis --results ../results --config config/<frozen config>.toml     # the main runs
+python -m experiments.analysis --results local/results-rounds --stage pilot --config config/dev.toml   # laptop rounds, for trying it
 ```
+
+`--config` names the config the runs used. In the main stage the analysis stops with an error unless every kept run has the same commit and the same config hash, that hash is the given config's `config_hash`, and every run's metadata says stage main and backend ssh. Pilot runs can come from several configs, so in the pilot stage the same checks only add warnings to report.md. The git checks of a main stage config are skipped here, since the analysis reads the file and never starts a run.
 
 It reads the ledger, takes the finished run of each round and condition, leaves out thrown-out runs, and recomputes every run's metrics from its raw files with `plb.summary`. Two finished runs of one round and condition stop it with an error until one is thrown out, so it never picks one silently. report.md lists every attempt it did not keep: failed, cut off with no end row, or thrown out, with the reason. It writes to `<results>/analysis` (or `--out`):
 
-- `runs.csv`: one row per run.
+- `runs.csv`: one row per run, with its commit and config hash.
 - `conditions.csv`: per scenario, rate, and rule, the number of runs and the median, min, and max of each metric.
 - `comparisons.csv`: every pair of rules per scenario and rate, "clear" only when their p95 ranges don't overlap. The comparisons and H1 to H3 use `p95_all_ms`, so a rule can't look faster by rejecting requests; report.md shows its infinite value as "over 5% failed". `runs.csv` and `conditions.csv` carry both p95 values, and the figures show the successes-only p95. A pair is "unknown" when either side has fewer than 5 runs, because a narrower range would make a clear difference easier to claim.
 - `overhead.csv`: dispatcher CPU time, mean select time, and probe count per scenario and rule.
