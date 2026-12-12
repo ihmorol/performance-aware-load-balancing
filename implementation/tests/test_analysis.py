@@ -85,6 +85,17 @@ def test_every_attempt_the_analysis_leaves_out_is_listed_with_why():
     ]
 
 
+def test_lag_flagged_runs_are_counted_per_condition_and_listed_in_the_report(tmp_path):
+    runs = [{**dict.fromkeys(analysis.METRICS), "scenario": 1, "rate": 1.0, "rule": "rr", "run_id": f"r{i}-s1-rr-1-a1",
+             "commit": "a" * 40, "rate_flag": False, "lag_flag": i == 2} for i in (1, 2)]
+
+    (row,) = [r for r in analysis.conditions(runs, {1: (1.0,), 2: (), 3: ()}) if r["rule"] == "rr"]
+    text = report("pilot", tmp_path, runs, [], [], [], [], [], [], [])
+
+    assert (row["flagged"], row["lag_flagged"]) == (0, 1)
+    assert "- Runs flagged for a send lag above run.max_send_lag_ms (kept, as the plan says): 1 (r2-s1-rr-1-a1)." in text
+
+
 def test_the_report_lists_the_attempts_it_did_not_keep(tmp_path):
     dropped = ["r1-s2-lur-2-a1: failed: RuntimeError: w1 did not start", "r1-s2-lur-2-a2: started, with no end row"]
 
@@ -231,7 +242,7 @@ def test_a_planned_rate_with_no_runs_is_a_condition_with_0_runs_not_a_shift_of_t
 
 def test_conditions_and_comparisons_include_every_planned_condition_even_with_no_runs():
     runs = [{**dict.fromkeys(analysis.METRICS), "scenario": 1, "rate": 1.0, "rule": "rr", "p95_all_ms": 100.0,
-             "rate_flag": False}]
+             "rate_flag": False, "lag_flag": False}]
     rates = {1: (1.0, 2.0), 2: (), 3: ()}
 
     rows = analysis.conditions(runs, rates)

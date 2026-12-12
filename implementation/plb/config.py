@@ -67,6 +67,8 @@ class RunConfig:
     dropped_window_s: float | None = None
     # Largest allowed relative miss of the planned rate, such as 0.05.
     achieved_rate_tolerance: float | None = None
+    # A run whose largest send lag in the measured window is above this is flagged.
+    max_send_lag_ms: float | None = None
 
 
 @dataclass(frozen=True)

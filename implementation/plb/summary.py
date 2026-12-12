@@ -61,6 +61,11 @@ def summarize(rows: list[dict], run: dict, dispatcher_rows: list[dict] | None = 
     rate_flag = (planned_rate == 0
                  or abs(achieved_rate - planned_rate) / planned_rate > run["achieved_rate_tolerance"])
     lags = [float(r["send_lag_ms"]) for r in measured]
+    max_lag = max(lags) if lags else None
+    # The rate flag can't see a stall in the middle of a run that still sends
+    # everything inside the window; the largest send lag can.
+    lag_limit = run.get("max_send_lag_ms")
+    lag_flag = None if lag_limit is None or max_lag is None else max_lag > lag_limit
 
     mean_select_ns = probe_count = None
     if dispatcher_rows is not None:
@@ -103,7 +108,8 @@ def summarize(rows: list[dict], run: dict, dispatcher_rows: list[dict] | None = 
         "planned_rate": planned_rate,
         "achieved_rate": achieved_rate,
         "rate_flag": rate_flag,
-        "max_send_lag_ms": max(lags) if lags else None,
+        "max_send_lag_ms": max_lag,
+        "lag_flag": lag_flag,
         "mean_select_ns": mean_select_ns,
         "probe_count": probe_count,
         "dispatcher_cpu_s": dispatcher_cpu_s,

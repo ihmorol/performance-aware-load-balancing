@@ -20,6 +20,7 @@ The grilling session on 2026-11-19 settled the method for most items (see `decis
 - [x] Analysis: median with min and max over five runs; "clear" means non-overlapping ranges (see decisions.md)
 - [ ] Image size classes. Method: three classes with clearly separated median processing times. Open: class boundaries and the mixed proportion (needed for p95 per size class)
 - [ ] Achieved-rate tolerance for flagging a run. Method: from the send-accuracy check at the top rate. Open: the value
+- [ ] Send lag limit for flagging a run (`run.max_send_lag_ms`, added 2026-12-12). Method: from the pilot's send-accuracy check on the generator VM. Open: the value; the 200 ms in the dev configs is a placeholder
 
 ## Cloud VMs (added 2026-11-23, issue #19)
 

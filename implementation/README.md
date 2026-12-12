@@ -95,7 +95,7 @@ The target takes the same POST as the worker's `/process`, so a worker can stand
 - `--rate` must be above 0.
 - `--run-length <s>` replaces `run.length_s` for a short pilot or development run, and W shrinks by the same share. With `config/dev.toml` (30 s, W 5 s), `--run-length 5` gives W ≈ 0.833 s. A `main` stage config refuses the flag.
 
-The run folder gets three files from the generator. `schedule.csv` (`request_id, planned_offset_s, image_id, size_class`) is written before sending, and the same seed always gives the same bytes. `generator.csv` has one row per request with the columns in `plb.rows.GENERATOR_LOG_COLUMNS`. Chosen worker, processing time, and output size come from the reply headers and stay empty when the reply has none. `loadgen.json` holds the run parameters: run id, rule, scenario, rate, round, target, the run length and dropped window actually used, tolerance, and the schedule seed.
+The run folder gets three files from the generator. `schedule.csv` (`request_id, planned_offset_s, image_id, size_class`) is written before sending, and the same seed always gives the same bytes. `generator.csv` has one row per request with the columns in `plb.rows.GENERATOR_LOG_COLUMNS`. Chosen worker, processing time, and output size come from the reply headers and stay empty when the reply has none. `loadgen.json` holds the run parameters: run id, rule, scenario, rate, round, target, the run length and dropped window actually used, tolerance, the send lag limit `run.max_send_lag_ms`, and the schedule seed.
 
 `plb.summary` reads `generator.csv` and `loadgen.json`, plus `dispatcher.csv` and `metadata.json` when the run folder has them, and writes `summary.json`. The measured window is every request planned at or after the dropped window W from `loadgen.json`, and its length is the run length minus W. A W as long as the run or longer is an error.
 
@@ -106,7 +106,7 @@ The run folder gets three files from the generator. `schedule.csv` (`request_id,
 - `throughput` is successes divided by the window length, shown next to `offered_rate`, the run's `--rate`.
 - `failures` counts rejected, expired, timeout, and error.
 - `planned_rate` counts requests planned in the window and `achieved_rate` counts requests actually sent in the window, both divided by its length. `rate_flag` is true when the two differ by more than `run.achieved_rate_tolerance` of the planned rate. Comparing with the schedule instead of the offered rate means the random spread of a Poisson schedule never sets the flag. The flag is also true when nothing was planned in the window.
-- `max_send_lag_ms` is the largest send lag in the window.
+- `max_send_lag_ms` is the largest send lag in the window. `lag_flag` is true when it is above `run.max_send_lag_ms`, so a stall in the middle of a run that still sends everything inside the window gets flagged too. It is null when the limit is unset.
 - `mean_select_ns` is the mean `select_ns` over the dispatcher rows of measured requests, without warm-up requests and probes.
 - `probe_count` counts the probe rows in the dispatcher log.
 - `dispatcher_cpu_s` is the dispatcher CPU time at the end of the run minus the time at the start, from `metadata.json`.
@@ -214,7 +214,7 @@ It reads the ledger, takes the finished run of each round and condition, leaves 
 - `comparisons.csv`: every pair of rules per scenario and rate, "clear" only when their p95 ranges don't overlap. The comparisons and H1 to H3 use `p95_all_ms`, so a rule can't look faster by rejecting requests; report.md shows its infinite value as "over 5% failed". `runs.csv` and `conditions.csv` carry both p95 values, and the figures show the successes-only p95. A pair is "unknown" when either side has fewer than 5 runs, because a narrower range would make a clear difference easier to claim.
 - `overhead.csv`: dispatcher CPU time, mean select time, and probe count per scenario and rule.
 - `p95-against-rate.png` and `p95-per-size-class-scenario-2.png` and `-3.png`.
-- `report.md`: the run counts, flagged and missing runs, the commits the runs came from, H1 to H3 as held, not held, or unclear with the numbers, and the tables above.
+- `report.md`: the run counts, runs flagged for the achieved rate or the send lag (both kept), missing runs, the commits the runs came from, H1 to H3 as held, not held, or unclear with the numbers, and the tables above.
 
 The rules for each verdict are in `hypotheses()` in `experiments/analysis/__init__.py` and in `notes/decisions.md` (the 2026-11-24 row and the two 2026-12-12 rows). The planned rates come from `--config`, so a planned rate with no runs shows up as conditions with 0 runs in `conditions.csv`, as "unknown" pairs in `comparisons.csv`, and in the verdicts as missing runs, never as a different highest or lightest rate.
 

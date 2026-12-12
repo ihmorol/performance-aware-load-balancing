@@ -87,6 +87,7 @@ def run_metrics(folder: Path) -> dict:
         **{f"p95_{name}_ms": by_class.get(name) for name in SIZE_CLASSES},
         "throughput": s["throughput"], "offered_rate": s["offered_rate"],
         "achieved_rate": s["achieved_rate"], "rate_flag": s["rate_flag"],
+        "max_send_lag_ms": s["max_send_lag_ms"], "lag_flag": s["lag_flag"],
         **{f"failed_{name}": s["failures"][name] for name in FAILURES},
         "dispatcher_cpu_s": s["dispatcher_cpu_s"], "mean_select_ns": s["mean_select_ns"],
         "probe_count": s["probe_count"],
@@ -158,7 +159,8 @@ def conditions(runs: list[dict], rates: dict) -> list[dict]:
     rows = []
     for (scenario, rate, rule), group in _groups(runs, rates).items():
         row = {"scenario": scenario, "rate": rate, "rule": rule, "runs": len(group),
-               "flagged": sum(bool(run["rate_flag"]) for run in group)}
+               "flagged": sum(bool(run["rate_flag"]) for run in group),
+               "lag_flagged": sum(bool(run["lag_flag"]) for run in group)}
         for metric in METRICS:
             stats = spread(run[metric] for run in group)
             row.update({f"{metric}_median": stats["median"], f"{metric}_min": stats["min"],

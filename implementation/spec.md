@@ -188,7 +188,7 @@ The real order of work is: build and test locally, deploy to VMs, pilot, calibra
 - p95 per size class for scenarios 2 and 3.
 - Successful throughput: successful replies in the measured window divided by its length, shown next to the offered rate.
 - Failures by type: rejected, expired, timed out, error.
-- Achieved sending rate and largest send lag. A flag when the achieved rate misses the plan by more than the tolerance.
+- Achieved sending rate and largest send lag. A flag when the achieved rate misses the plan by more than the tolerance, and another when the largest send lag in the measured window is above `run.max_send_lag_ms` (added 2026-12-12), since a stall in the middle of a run can still send every request inside the window.
 - Dispatcher CPU seconds, mean select time, probe count, throttling counter changes.
 
 ### Pilot and calibration

@@ -195,6 +195,24 @@ def test_max_send_lag_covers_the_measured_window_only():
     assert summarize(rows, RUN)["max_send_lag_ms"] == pytest.approx(12.5)
 
 
+def test_a_stall_in_the_middle_of_a_run_sets_the_lag_flag_though_the_achieved_rate_passes():
+    # 50 requests, 10 of them sent 3 s late but still inside the window, so the rate flag can't see it.
+    rows = [row(5.0 + 0.4 * i, actual_s=5.0 + 0.4 * i + (3.0 if 20 <= i < 30 else 0.0)) for i in range(50)]
+
+    summary = summarize(rows, {**RUN, "max_send_lag_ms": 200.0})
+
+    assert summary["rate_flag"] is False
+    assert summary["max_send_lag_ms"] == pytest.approx(3000.0)
+    assert summary["lag_flag"] is True
+
+
+def test_the_lag_flag_is_off_within_the_limit_and_none_when_the_limit_is_unset():
+    rows = [row(6.0, actual_s=6.15), row(7.0)]
+
+    assert summarize(rows, {**RUN, "max_send_lag_ms": 200.0})["lag_flag"] is False
+    assert summarize(rows, RUN)["lag_flag"] is None  # an older loadgen.json has no limit
+
+
 def write_csv(path, columns, rows):
     with open(path, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=columns, restval="")
@@ -219,7 +237,7 @@ def test_summary_command_writes_summary_json_in_the_run_folder(tmp_path, capsys)
         "p95_by_class_ms": {"small": 100.0, "medium": 300.0, "large": None},
         "throughput": 0.08, "offered_rate": 2.0,
         "failures": {"rejected": 1, "expired": 0, "timeout": 0, "error": 0},
-        "planned_rate": 0.12, "achieved_rate": 0.12, "rate_flag": False, "max_send_lag_ms": 0.0,
+        "planned_rate": 0.12, "achieved_rate": 0.12, "rate_flag": False, "max_send_lag_ms": 0.0, "lag_flag": None,
         # No dispatcher.csv or metadata.json in this run folder.
         "mean_select_ns": None, "probe_count": None, "dispatcher_cpu_s": None, "throttling": None,
     }

@@ -40,6 +40,7 @@ def report(stage: str, results: Path, runs: list[dict], missing: list[str], cond
            dropped: list[str], warnings: list[str] = ()) -> str:
     commits = sorted({run["commit"] for run in runs})
     flagged = [run["run_id"] for run in runs if run["rate_flag"]]
+    lagged = [run["run_id"] for run in runs if run["lag_flag"]]
     short = [row for row in condition_rows if row["runs"] < RUNS_PER_CONDITION]
     lines = [f"# Analysis of the {stage} runs", "",
              f"Generated {time.strftime('%Y-%m-%d %H:%M')} from `{results}` by commit "
@@ -54,6 +55,8 @@ def report(stage: str, results: Path, runs: list[dict], missing: list[str], cond
               + (" (" + "; ".join(f"scenario {r['scenario']}, {r['rate']:g} per s, {r['rule']}: {r['runs']}" for r in short) + ")" if short else "") + ".",
               f"- Runs flagged for missing their planned rate (kept, as the plan says): {len(flagged)}"
               + (" (" + ", ".join(flagged) + ")" if flagged else "") + ".",
+              f"- Runs flagged for a send lag above run.max_send_lag_ms (kept, as the plan says): {len(lagged)}"
+              + (" (" + ", ".join(lagged) + ")" if lagged else "") + ".",
               f"- Runs left out because files are missing: {len(missing)}" + (" (" + "; ".join(missing) + ")" if missing else "") + ".",
               f"- Attempts not kept (failed, cut off with no end row, or thrown out): {len(dropped)}"
               + ("." if not dropped else ":"),
