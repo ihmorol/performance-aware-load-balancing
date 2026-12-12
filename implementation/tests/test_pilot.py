@@ -83,6 +83,20 @@ def test_quota_check_on_the_local_backend_exits_non_zero_with_the_unsupported_me
     assert "unsupported on the local backend" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("step", [
+    ["images", "--worker", "w2", "--quota"], ["calibrate"], ["sweep", "--scenario", "3"], ["quota-check"],
+    ["bottleneck", "--scenario", "3", "--rate", "1"], ["dry-run"],
+])
+def test_a_step_with_scenario_3_is_refused_on_the_vms_when_the_quota_is_unset(tmp_path, capsys, step):
+    # dev.toml leaves [quota] empty; the ssh backend would put None into the systemctl command.
+    with pytest.raises(SystemExit) as stopped:
+        pilot.main([*step, "--backend", "ssh", "--config", str(DEV_CONFIG), "--results", str(tmp_path)])
+
+    assert stopped.value.code != 0
+    assert "scenario 3 needs quota.cpu_percent and quota.period_ms" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == []
+
+
 class FakeVms:
     """Command runner and HTTP transport standing in for the four cloud VMs.
 

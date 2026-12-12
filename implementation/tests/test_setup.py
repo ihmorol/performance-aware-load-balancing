@@ -61,3 +61,5 @@ def test_the_cloud_config_loads_and_points_at_the_four_vms():
     assert config.addresses.dispatcher == "http://10.128.0.20:8100"
     assert config.addresses.workers == ("http://10.128.0.21:8101", "http://10.128.0.22:8102")
     assert (config.ssh.user, config.ssh.key_path) == ("plb", "~/.ssh/plb")
+    # The scenario 3 smoke test on the VMs needs a quota to apply.
+    assert None not in (config.quota.cpu_percent, config.quota.period_ms)

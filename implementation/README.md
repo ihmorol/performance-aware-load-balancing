@@ -11,7 +11,7 @@ The build follows [spec.md](spec.md) and the order in [ORCHESTRATION.md](ORCHEST
 - `dispatcher/`: routing rules and the forwarding path. Built.
 - `experiments/`: the load generator, the sampler, the version record, and the orchestrator with its local and SSH backends, and the pilot tools are built. The per-run summary lives in `plb.summary`.
 - `setup/`: the cloud VM setup guide, systemd units, the sudo rule, and the provision and deploy scripts. Not yet run on real VMs.
-- `config/dev.toml`: development values for localhost. `config/cloud.toml` has the same values with the four cloud VMs' addresses and the `[ssh]` section. Neither holds pilot results.
+- `config/dev.toml`: development values for localhost. `config/cloud.toml` has the same values with the four cloud VMs' addresses, the `[ssh]` section, and a development quota for the scenario 3 smoke test. Neither holds pilot results.
 - `tests/`: the test suite.
 
 ## Setting up
@@ -135,6 +135,8 @@ python -m experiments.orchestrate throw-out --run-id r1-s2-feedback-2-a1 \
 `--results` defaults to `../results`, relative to this folder. Runs on a laptop should use `--results local/results`, so they never land in `results/` and can't be mistaken for measurements. `--run-length` shortens the run and is refused in the main stage. The config is loaded before any backend starts, so a main stage config with an unset value or a dirty working tree is refused before any service runs.
 
 The local backend starts every service as a process on this machine with the ports from `config.addresses`. It has no cgroups, so the quota and cpu.stat operations return `unsupported`, and metadata.json records them that way. Ctrl+C is safe, but on Windows a hard kill of the orchestrator leaves the services running, so stop them by the PIDs that `netstat -ano` shows before the next run; until then, starting a service on a taken port fails the run with a message that names the port. The backends are listed in `experiments/backends.py`.
+
+On the SSH backend, scenario 3 needs `quota.cpu_percent` and `quota.period_ms`. With either unset, `orchestrate run` in scenario 3, `orchestrate round`, and every pilot step that uses scenario 3 stop with an error before anything starts.
 
 The SSH backend (`--backend ssh`) runs the services on the cloud VMs and reaches them only with `ssh`, `scp`, and the config, so it works on any provider. It restarts the systemd units with the run's arguments, sets and reads the quota through `systemctl set-property --runtime` and `cpu.max`, reads `cpu.stat`, runs the service samplers on their VMs, and copies every log back into the run folder. Before each run it compares the two workers' CPU model and vCPU count and fails the run when they differ. Setup is in [setup/README.md](setup/README.md).
 

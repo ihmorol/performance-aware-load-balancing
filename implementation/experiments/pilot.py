@@ -31,8 +31,9 @@ import httpx
 from dispatcher.rules import update_estimate
 from experiments.backend import UNSUPPORTED
 from experiments.backends import BACKENDS, make_backend
-from experiments.orchestrate import (IMPLEMENTATION, SCENARIO_FOLDERS, Condition, ledger_condition, make_run_id,
-                                     read_ledger, round_order, run_condition, run_loadgen, run_round, stage_dir)
+from experiments.orchestrate import (IMPLEMENTATION, QUOTA_UNSET, SCENARIO_FOLDERS, Condition, ledger_condition,
+                                     make_run_id, quota_unset, read_ledger, round_order, run_condition, run_loadgen,
+                                     run_round, stage_dir)
 from experiments.schedule import build_schedule
 from plb import protocol
 from plb.config import ConfigError, git_commit, load_config
@@ -415,8 +416,6 @@ def quota_check_step(args, config) -> None:
     if args.backend == "local":
         _stop(f"quota-check is unsupported on the {args.backend} backend: it has no cgroups. "
                  "Run it with --backend ssh on the cloud VMs.")
-    if config.quota.cpu_percent is None or config.quota.period_ms is None:
-        _stop("quota.cpu_percent and quota.period_ms must be set")
     root = _step_dir(args, "quota-check")
     rate = args.rate or _default_rate(config, 3, -1)
     folder = _one_run(args, config, root, Condition(3, args.rule, rate), args.run_length)
@@ -563,6 +562,10 @@ def main(argv: list[str] | None = None) -> None:
         config = load_config(args.config)
     except ConfigError as exc:
         parser.error(str(exc))
+    scenario_3 = (args.step in ("calibrate", "quota-check", "dry-run") or getattr(args, "scenario", None) == 3
+                  or getattr(args, "quota", False))
+    if scenario_3 and quota_unset(config, args.backend):
+        parser.error(QUOTA_UNSET)
     STEPS[args.step](args, config)
 
 

@@ -88,6 +88,17 @@ def ledger_condition(row: dict) -> Condition:
     return Condition(int(row["scenario"]), row["rule"], float(row["rate"]))
 
 
+def quota_unset(config: Config, backend: str) -> bool:
+    """True when scenario 3 can't run: the quota is unset and the backend would apply it.
+
+    The local backend can't apply a quota at all and records "unsupported".
+    """
+    return backend != "local" and None in (config.quota.cpu_percent, config.quota.period_ms)
+
+
+QUOTA_UNSET = "scenario 3 needs quota.cpu_percent and quota.period_ms, and the config leaves them unset"
+
+
 def run_loadgen(config_path: Path, target: str, folder: Path, condition: Condition,
                 round_: int, run_id: str, run_length: float | None, extra: tuple[str, ...] = ()) -> None:
     """Step 5: run the load generator and wait for it to finish. extra holds more flags, such as --dry-run."""
@@ -305,6 +316,9 @@ def main(argv: list[str] | None = None) -> None:
 
     if config.stage == "main" and args.run_length is not None:
         parser.error("--run-length is for the pilot stage; main runs use run.length_s")
+    # A round always has scenario 3.
+    if (args.command == "round" or args.scenario == 3) and quota_unset(config, args.backend):
+        parser.error(QUOTA_UNSET)
 
     def run_one(condition: Condition, attempt: int) -> bool:
         backend = make_backend(args.backend, config, config_path)

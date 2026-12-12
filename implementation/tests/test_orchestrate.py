@@ -268,6 +268,22 @@ def test_a_main_stage_config_that_is_not_ready_is_refused_before_any_service_sta
     assert not results.exists()
 
 
+@pytest.mark.parametrize("command", [
+    ["run", "--scenario", "3", "--rule", "rr", "--rate", "1", "--round", "0"],
+    ["round", "--round", "1"],
+])
+def test_scenario_3_is_refused_on_the_vms_when_the_quota_is_unset(tmp_path, capsys, command):
+    # dev.toml leaves [quota] empty. The local backend can't apply a quota, but the ssh backend would try.
+    results = tmp_path / "results"
+
+    with pytest.raises(SystemExit) as exit_info:
+        orchestrate_main([*command, "--backend", "ssh", "--config", str(DEV_CONFIG), "--results", str(results)])
+
+    assert exit_info.value.code != 0
+    assert "scenario 3 needs quota.cpu_percent and quota.period_ms" in capsys.readouterr().err
+    assert not results.exists()
+
+
 def test_throw_out_only_appends_a_thrown_out_row(tmp_path):
     config = load_config(DEV_CONFIG)
     run_condition(config, DEV_CONFIG, tmp_path, 1, Condition(1, "rr", 1.0), 1, FakeBackend(), load=fake_load)
