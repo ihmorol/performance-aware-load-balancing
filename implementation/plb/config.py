@@ -183,6 +183,12 @@ def load_config(path: str | Path, check_git: bool = True) -> Config:
 
     sections = _build(Config, raw, prefix="", skip={"stage"})
     config = Config(stage=stage, **sections)
+    # The generator timeout is D plus a margin; at D or below, the generator gives
+    # up on requests the dispatcher would still answer.
+    generator_ms, dispatcher_ms = config.generator.timeout_ms, config.dispatcher.timeout_ms
+    if None not in (generator_ms, dispatcher_ms) and generator_ms <= dispatcher_ms:
+        raise ConfigError(f"{path}: generator.timeout_ms must be larger than dispatcher.timeout_ms "
+                          f"(D plus a margin), got {generator_ms} and {dispatcher_ms}")
 
     if stage == "main":
         unset = _unset_keys(config)

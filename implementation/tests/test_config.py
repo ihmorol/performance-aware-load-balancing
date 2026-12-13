@@ -121,6 +121,18 @@ def test_main_stage_allows_the_config_copies_the_pilot_writes_under_results_but_
         load_config(path)
 
 
+@pytest.mark.parametrize("generator_ms", [10000, 9000])
+def test_a_generator_timeout_not_above_the_dispatcher_timeout_is_refused(tmp_path, generator_ms):
+    # dev.toml has D = 10000 ms. The generator must wait longer than D, or it times out requests
+    # the dispatcher would still answer.
+    path = tmp_path / "pilot.toml"
+    path.write_text(DEV_CONFIG.read_text(encoding="utf-8").replace("timeout_ms = 12000", f"timeout_ms = {generator_ms}"),
+                    encoding="utf-8")
+
+    with pytest.raises(ConfigError, match="generator.timeout_ms must be larger than dispatcher.timeout_ms"):
+        load_config(path)
+
+
 def test_config_hash_changes_when_one_byte_changes(tmp_path):
     path = tmp_path / "a.toml"
     data = bytearray(DEV_CONFIG.read_bytes())
