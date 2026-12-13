@@ -155,7 +155,7 @@ The real order of work is: build and test locally, deploy to VMs, pilot, calibra
 
 ### Monitoring
 
-- A psutil sampler on each VM and on the host writes one CSV row per second: timestamp, total CPU, CPU of the service process, RAM used. On Linux it also writes CPU steal time, which shows time taken by other tenants of the cloud machine (added by #6 for #19).
+- A psutil sampler on each VM and on the host writes one CSV row per second: timestamp, total CPU, CPU of the service process, RAM used. On Linux it also writes CPU steal time, which shows time taken by other tenants of the cloud machine (added by #6 for #19). Since 2026-12-12 the per-run summary reports each machine's mean and highest steal and flags a run whose mean steal on any machine is above `monitoring.steal_flag_percent`.
 - Dispatcher process CPU time read through the admin endpoint at start and end of each run.
 - cpu.stat counters (nr_periods, nr_throttled, throttled_usec) read from each worker service's cgroup before and after every run, in every scenario. In scenarios 1 and 2 they should not change.
 

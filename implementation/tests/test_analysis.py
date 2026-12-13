@@ -87,7 +87,7 @@ def test_every_attempt_the_analysis_leaves_out_is_listed_with_why():
 
 def test_lag_flagged_runs_are_counted_per_condition_and_listed_in_the_report(tmp_path):
     runs = [{**dict.fromkeys(analysis.METRICS), "scenario": 1, "rate": 1.0, "rule": "rr", "run_id": f"r{i}-s1-rr-1-a1",
-             "commit": "a" * 40, "rate_flag": False, "lag_flag": i == 2} for i in (1, 2)]
+             "commit": "a" * 40, "rate_flag": False, "lag_flag": i == 2, "steal_flag": None} for i in (1, 2)]
 
     (row,) = [r for r in analysis.conditions(runs, {1: (1.0,), 2: (), 3: ()}) if r["rule"] == "rr"]
     text = report("pilot", tmp_path, runs, [], [], [], [], [], [], [])
@@ -322,3 +322,22 @@ def test_pilot_runs_from_mixed_configs_are_analysed_with_a_warning(tmp_path):
     assert "- Warning: the runs come from 2 config hashes" in text
     with open(tmp_path / "analysis" / "runs.csv", newline="", encoding="utf-8") as f:
         assert {row["config_hash"][:1] for row in csv.DictReader(f)} == {"0", config_hash(DEV_CONFIG)[:1]}
+
+
+def test_steal_flagged_runs_carry_their_largest_machine_mean_and_are_listed_in_the_report(tmp_path):
+    write_run(tmp_path, "pilot", "r1-s1-rr-1-a1", steal_flag_percent=5.0)
+    write_run(tmp_path, "pilot", "r1-s1-wrr-1-a1", rule="wrr", steal_flag_percent=5.0)
+    folder = stage_dir(tmp_path, "pilot") / SCENARIO_FOLDERS[1] / "r1-s1-wrr-1-a1"
+    for name, steal in (("host", ["0.5", "1.5"]), ("w2", ["6.0", "10.0"])):
+        write_csv(folder / f"sampler-{name}.csv", [{"timestamp_unix_s": "1.0", "cpu_total_percent": "50.0",
+                                                    "cpu_process_percent": "", "ram_used_mb": "900.0",
+                                                    "cpu_steal_percent": value} for value in steal])
+
+    analysis_main(["--results", str(tmp_path), "--stage", "pilot", "--config", str(DEV_CONFIG)])
+
+    with open(tmp_path / "analysis" / "runs.csv", newline="", encoding="utf-8") as f:
+        rows = {row["run_id"]: row for row in csv.DictReader(f)}
+    assert (rows["r1-s1-wrr-1-a1"]["max_mean_steal_percent"], rows["r1-s1-wrr-1-a1"]["steal_flag"]) == ("8.0", "True")
+    assert (rows["r1-s1-rr-1-a1"]["max_mean_steal_percent"], rows["r1-s1-rr-1-a1"]["steal_flag"]) == ("", "")
+    text = (tmp_path / "analysis" / "report.md").read_text(encoding="utf-8")
+    assert "- Runs flagged for CPU steal above monitoring.steal_flag_percent (kept): 1 (r1-s1-wrr-1-a1)." in text

@@ -126,6 +126,8 @@ class MonitoringConfig:
     sampler_interval_s: float | None = None
     # CPU percent the generator host and dispatcher must stay below.
     bottleneck_cpu_percent: float | None = None
+    # A run is flagged when any machine's mean CPU steal percent is above this.
+    steal_flag_percent: float | None = None
 
 
 @dataclass(frozen=True)

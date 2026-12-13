@@ -108,6 +108,7 @@ class FakeVms:
     def __init__(self, replies):
         self.calls = []
         self.replies = replies
+        self.sampler_rows = []  # what a sampler file copied back holds
 
     def run(self, argv):
         self.calls.append(argv)
@@ -115,7 +116,7 @@ class FakeVms:
             name = Path(argv[-1]).name
             columns = (DISPATCHER_LOG_COLUMNS if name == "dispatcher.csv" else
                        WORKER_LOG_COLUMNS if name.startswith("worker-") else SAMPLER_COLUMNS)
-            write_csv(Path(argv[-1]), columns, [])
+            write_csv(Path(argv[-1]), columns, self.sampler_rows if name.startswith("sampler-") else [])
             return ""
         command = " ".join(argv)
         for key, reply in self.replies.items():
@@ -199,6 +200,19 @@ def test_images_with_the_quota_reads_it_back_only_after_worker_2_restarted(tmp_p
     read = w2_commands.index("cat /sys/fs/cgroup/system.slice/plb-worker.service/cpu.max")
     assert applied < restarted < read
     assert "quota on w2: {'cpu_percent': 50.0, 'period_ms': 100}" in capsys.readouterr().out
+
+
+def test_bottleneck_shows_cpu_steal_next_to_cpu(tmp_path, monkeypatch, capsys):
+    vms = cloud_steps(monkeypatch, {"cpu.stat": stat(0), "cpu.max": "max 100000\n"})
+    vms.sampler_rows = [{"timestamp_unix_s": "1.0", "cpu_total_percent": "40.0", "cpu_process_percent": "30.0",
+                         "ram_used_mb": "900.0", "cpu_steal_percent": steal} for steal in ("2.0", "6.0")]
+
+    pilot.main(["bottleneck", "--backend", "ssh", "--config", str(CLOUD_CONFIG), "--results", str(tmp_path),
+                "--rate", "1", "--run-length", "3"])
+
+    out = capsys.readouterr().out
+    assert "| Machine | CPU measure | Mean % | Highest % | Below the limit | Mean steal % | Highest steal % |" in out
+    assert "| dispatcher machine | cpu_total_percent | 40.0 | 40.0 | yes | 4.0 | 6.0 |" in out
 
 
 def test_dry_run_over_ssh_runs_all_36_conditions_in_its_own_folder_and_passes(tmp_path, monkeypatch, capsys):

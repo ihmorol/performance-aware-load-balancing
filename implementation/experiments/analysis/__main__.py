@@ -41,6 +41,7 @@ def report(stage: str, results: Path, runs: list[dict], missing: list[str], cond
     commits = sorted({run["commit"] for run in runs})
     flagged = [run["run_id"] for run in runs if run["rate_flag"]]
     lagged = [run["run_id"] for run in runs if run["lag_flag"]]
+    stolen = [run["run_id"] for run in runs if run["steal_flag"]]
     short = [row for row in condition_rows if row["runs"] < RUNS_PER_CONDITION]
     lines = [f"# Analysis of the {stage} runs", "",
              f"Generated {time.strftime('%Y-%m-%d %H:%M')} from `{results}` by commit "
@@ -57,6 +58,8 @@ def report(stage: str, results: Path, runs: list[dict], missing: list[str], cond
               + (" (" + ", ".join(flagged) + ")" if flagged else "") + ".",
               f"- Runs flagged for a send lag above run.max_send_lag_ms (kept, as the plan says): {len(lagged)}"
               + (" (" + ", ".join(lagged) + ")" if lagged else "") + ".",
+              f"- Runs flagged for CPU steal above monitoring.steal_flag_percent (kept): {len(stolen)}"
+              + (" (" + ", ".join(stolen) + ")" if stolen else "") + ".",
               f"- Runs left out because files are missing: {len(missing)}" + (" (" + "; ".join(missing) + ")" if missing else "") + ".",
               f"- Attempts not kept (failed, cut off with no end row, or thrown out): {len(dropped)}"
               + ("." if not dropped else ":"),

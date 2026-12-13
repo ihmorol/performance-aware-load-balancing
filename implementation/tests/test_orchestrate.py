@@ -394,6 +394,7 @@ def test_scenario_3_on_a_backend_without_quota_records_unsupported(tmp_path):
         "run_id": "r1-s3-wrr-2-a1", "stage": "pilot", "backend": "fake", "round": 1,
         "scenario": 3, "rule": "wrr", "rate": 2.0, "attempt": 1, "run_length_s": 5.0}
     assert metadata["seeds"] == {"image_set": 1, "schedule": 1, "round_order": 1}
+    assert metadata["steal_flag_percent"] == 5.0  # from dev.toml, for the summary's steal flag
     assert metadata["dispatcher_cpu_s"] == {"start": 1.0, "end": 3.5}
     assert set(metadata["step_s"]) == {"quota", "restart", "before", "load", "after"}
     assert len(metadata["commit"]) == 40 and len(metadata["config_hash"]) == 64

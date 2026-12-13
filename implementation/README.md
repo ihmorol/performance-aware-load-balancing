@@ -111,6 +111,7 @@ The run folder gets three files from the generator. `schedule.csv` (`request_id,
 - `probe_count` counts the probe rows in the dispatcher log.
 - `dispatcher_cpu_s` is the dispatcher CPU time at the end of the run minus the time at the start, from `metadata.json`.
 - `throttling` gives, for each worker, the change in each cpu.stat counter (`nr_periods`, `nr_throttled`, `throttled_usec`). It is null when `cpu_stat` in `metadata.json` is `"unsupported"`, as on the local backend.
+- `steal` gives, for each `sampler-<name>.csv` in the run folder, the mean and highest `cpu_steal_percent`, or null for a machine whose column is empty (Windows, the local backend). `steal_flag` is true when any machine's mean is above `monitoring.steal_flag_percent`, which `metadata.json` records; it is null when that is unset or no machine has a steal reading. psutil counts steal as busy CPU, so high steal also makes the CPU columns read high.
 
 Response times come only from `generator.csv`, so warm-up and probe rows never enter them. A value that can't be computed, such as p95 with no successes, is null. Without `dispatcher.csv` or `metadata.json`, as in a run sent straight to a worker, the fields that need them are null too.
 
@@ -149,7 +150,7 @@ One run follows the steps of "Orchestrator" in [spec.md](spec.md):
 4. Read cpu.stat on both workers and the dispatcher CPU time, then start the samplers for the host, the dispatcher, and both workers.
 5. Run `python -m experiments.loadgen` against the dispatcher. A non-zero exit fails the run.
 6. Read cpu.stat and the dispatcher CPU time again, stop the samplers, and have the dispatcher and both workers write their logs into the run folder.
-7. Write metadata.json (commit, config hash, seeds, the workers' CPU details, quota, cpu.stat, dispatcher CPU time at start and end, time of each step) and summary.json.
+7. Write metadata.json (commit, config hash, seeds, the workers' CPU details, quota per worker, cpu.stat, dispatcher CPU time at start and end, the steal flag limit, time of each step) and summary.json.
 8. Write a `finished` row. Any error in steps 2 to 7 writes `failed` with the error text instead. The backend stops every service and sampler in either case.
 
 The ledger is `<results>/ledger.csv`. Rows are only ever appended. Its columns are `timestamp_unix_s, stage, round, scenario, rule, rate, attempt, run_id, status, reason`, and status is `started`, `finished`, `failed`, or `thrown_out`. The run id is `r<round>-s<scenario>-<rule>-<rate>-a<attempt>`, such as `r1-s2-feedback-2-a1`. Each attempt gets its own run id, also one cut off by Ctrl+C.
@@ -189,7 +190,7 @@ The rates above are examples, not chosen values. Each step writes its data to a 
 - `images` times each image alone on one worker (`--worker`, w1 by default) and proposes three classes, split at the two largest gaps between the sorted median times. It also gives the median and p95 per size class. With `--worker w2 --quota` it times them on w2 under the scenario 3 quota, which is what D and T need, and prints D = (C + 1) x large class p95 when `worker.queue_capacity` is set.
 - `estimates` makes one run under least unfinished requests, whose routing doesn't read the estimate. It replays each worker's processing times through the dispatcher's EWMA update for each `--candidates` weight and reports the p95 and largest jump, then shows the estimate after warm-up and a table of mean queue lengths and estimates per time bucket. The EWMA weight, K, and W are chosen from it.
 - `calibrate` keeps two requests in flight at each worker for `--duration` seconds per scenario, with the quota on w2 in scenario 3. Weights are the smallest integer ratio within 0.02 of each worker's share of the throughput, with a sum of at most `weights.max_sum`. Capacity is the sum of both throughputs.
-- `sweep`, `bottleneck`, `send-accuracy`, `spread`, and `quota-check` use the orchestrator's normal run steps. `send-accuracy` runs once with `spin_wait` off and once on, from config copies that only the load generator reads, and reports send lag and p95 response time for each. `spread` runs one condition in rounds 1 to 5, so each run has its round's schedule.
+- `sweep`, `bottleneck`, `send-accuracy`, `spread`, and `quota-check` use the orchestrator's normal run steps. `send-accuracy` runs once with `spin_wait` off and once on, from config copies that only the load generator reads, and reports send lag and p95 response time for each. `spread` runs one condition in rounds 1 to 5, so each run has its round's schedule. `bottleneck` shows each machine's mean and highest CPU steal next to its CPU.
 - `quota-check` stops with an "unsupported" message on the local backend, which has no cgroups.
 - `dry-run` runs all 36 conditions once in a new folder under `<results>/dry-run`, with a ledger of its own, so it never mixes with the main runs. It prints PASS only when every run finished with no failed attempt, every generator row joins a dispatcher row, every summary computed, the throttling counters stayed put in scenarios 1 and 2, and the ledger is complete. Otherwise it prints FAIL and one line per run and check. In the main stage it passes `--dry-run` to the load generator, which then accepts `--run-length`.
 
@@ -209,12 +210,12 @@ python -m experiments.analysis --results local/results-rounds --stage pilot --co
 
 It reads the ledger, takes the finished run of each round and condition, leaves out thrown-out runs, and recomputes every run's metrics from its raw files with `plb.summary`. Two finished runs of one round and condition stop it with an error until one is thrown out, so it never picks one silently. report.md lists every attempt it did not keep: failed, cut off with no end row, or thrown out, with the reason. It writes to `<results>/analysis` (or `--out`):
 
-- `runs.csv`: one row per run, with its commit and config hash.
+- `runs.csv`: one row per run, with its commit and config hash, the send lag and its flag, and the largest machine mean CPU steal (`max_mean_steal_percent`) and its flag.
 - `conditions.csv`: per scenario, rate, and rule, the number of runs and the median, min, and max of each metric.
 - `comparisons.csv`: every pair of rules per scenario and rate, "clear" only when their p95 ranges don't overlap. The comparisons and H1 to H3 use `p95_all_ms`, so a rule can't look faster by rejecting requests; report.md shows its infinite value as "over 5% failed". `runs.csv` and `conditions.csv` carry both p95 values, and the figures show the successes-only p95. A pair is "unknown" when either side has fewer than 5 runs, because a narrower range would make a clear difference easier to claim.
 - `overhead.csv`: dispatcher CPU time, mean select time, and probe count per scenario and rule.
 - `p95-against-rate.png` and `p95-per-size-class-scenario-2.png` and `-3.png`.
-- `report.md`: the run counts, runs flagged for the achieved rate or the send lag (both kept), missing runs, the commits the runs came from, H1 to H3 as held, not held, or unclear with the numbers, and the tables above.
+- `report.md`: the run counts, runs flagged for the achieved rate, the send lag, or CPU steal (all kept), missing runs, the commits the runs came from, H1 to H3 as held, not held, or unclear with the numbers, and the tables above.
 
 The rules for each verdict are in `hypotheses()` in `experiments/analysis/__init__.py` and in `notes/decisions.md` (the 2026-11-24 row and the two 2026-12-12 rows). The planned rates come from `--config`, so a planned rate with no runs shows up as conditions with 0 runs in `conditions.csv`, as "unknown" pairs in `comparisons.csv`, and in the verdicts as missing runs, never as a different highest or lightest rate.
 

@@ -4,9 +4,10 @@ import math
 
 import pytest
 
+from experiments.sampler import COLUMNS as SAMPLER_COLUMNS
 from plb.rows import DISPATCHER_LOG_COLUMNS, GENERATOR_LOG_COLUMNS
 from plb.summary import main as summary_main
-from plb.summary import nearest_rank, summarize
+from plb.summary import nearest_rank, read_samplers, summarize
 
 # A 30 s run whose first 5 s are dropped, so the measured window is 25 s.
 RUN = {
@@ -240,6 +241,8 @@ def test_summary_command_writes_summary_json_in_the_run_folder(tmp_path, capsys)
         "planned_rate": 0.12, "achieved_rate": 0.12, "rate_flag": False, "max_send_lag_ms": 0.0, "lag_flag": None,
         # No dispatcher.csv or metadata.json in this run folder.
         "mean_select_ns": None, "probe_count": None, "dispatcher_cpu_s": None, "throttling": None,
+        # No sampler files either.
+        "steal": None, "steal_flag": None,
     }
 
 
@@ -338,3 +341,44 @@ def test_summary_command_reads_the_dispatcher_log_and_metadata_when_the_run_fold
     assert summary["dispatcher_cpu_s"] == pytest.approx(3.5)
     assert summary["throttling"] is None
     assert (summary["mean_ms"], summary["p95_ms"]) == (200.0, 300.0)
+
+
+def sampler_rows(*steal):
+    return [{"timestamp_unix_s": f"{1000 + i}.000", "cpu_total_percent": "50.0", "cpu_process_percent": "",
+             "ram_used_mb": "900.0", "cpu_steal_percent": value} for i, value in enumerate(steal)]
+
+
+def test_steal_per_machine_comes_from_the_sampler_files_and_sets_the_flag_above_the_limit(tmp_path):
+    write_csv(tmp_path / "sampler-host.csv", SAMPLER_COLUMNS, sampler_rows("0.0", "1.0", "2.0"))
+    write_csv(tmp_path / "sampler-w2.csv", SAMPLER_COLUMNS, sampler_rows("4.0", "9.0", "11.0"))
+    # Windows and the local backend leave the column empty.
+    write_csv(tmp_path / "sampler-w1.csv", SAMPLER_COLUMNS, sampler_rows("", ""))
+    samplers = read_samplers(tmp_path)
+
+    summary = summarize(GENERATOR_ROWS, RUN, DISPATCHER_ROWS, {**METADATA, "steal_flag_percent": 5.0}, samplers)
+
+    assert summary["steal"] == {"host": {"mean": 1.0, "max": 2.0}, "w1": None, "w2": {"mean": 8.0, "max": 11.0}}
+    assert summary["steal_flag"] is True
+    assert summarize(GENERATOR_ROWS, RUN, DISPATCHER_ROWS, {**METADATA, "steal_flag_percent": 10.0},
+                     samplers)["steal_flag"] is False
+
+
+def test_steal_flag_is_none_without_a_limit_or_without_any_steal_reading(tmp_path):
+    empty = {"host": sampler_rows("", "")}
+    some = {"host": sampler_rows("1.0")}
+
+    assert summarize(GENERATOR_ROWS, RUN, DISPATCHER_ROWS, {**METADATA, "steal_flag_percent": 5.0}, empty)["steal_flag"] is None
+    assert summarize(GENERATOR_ROWS, RUN, DISPATCHER_ROWS, METADATA, some)["steal_flag"] is None
+    assert summarize(GENERATOR_ROWS, RUN)["steal"] is None
+
+
+def test_the_summary_command_reads_the_sampler_files(tmp_path):
+    write_csv(tmp_path / "generator.csv", GENERATOR_LOG_COLUMNS, GENERATOR_ROWS)
+    (tmp_path / "loadgen.json").write_text(json.dumps(RUN), encoding="utf-8")
+    (tmp_path / "metadata.json").write_text(json.dumps({**METADATA, "steal_flag_percent": 5.0}), encoding="utf-8")
+    write_csv(tmp_path / "sampler-dispatcher.csv", SAMPLER_COLUMNS, sampler_rows("6.0", "8.0"))
+
+    summary_main(["--run-dir", str(tmp_path)])
+
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert (summary["steal"], summary["steal_flag"]) == ({"dispatcher": {"mean": 7.0, "max": 8.0}}, True)

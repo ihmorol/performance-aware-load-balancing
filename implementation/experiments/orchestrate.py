@@ -225,6 +225,8 @@ def run_condition(config: Config, config_path: Path, results: Path, round_: int,
             "quota": quota,
             "cpu_stat": cpu_stat,
             "dispatcher_cpu_s": {"start": dispatcher_cpu_start, "end": dispatcher_cpu_end},
+            # The summary's steal flag compares each machine's mean steal with it.
+            "steal_flag_percent": config.monitoring.steal_flag_percent,
             "step_s": step_s,
         }
         (folder / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")

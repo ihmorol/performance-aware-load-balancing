@@ -22,7 +22,7 @@ import statistics
 from pathlib import Path
 
 from experiments.orchestrate import SCENARIO_FOLDERS, stage_dir
-from plb.summary import FAILURES, SIZE_CLASSES, summarize
+from plb.summary import FAILURES, SIZE_CLASSES, read_samplers, summarize
 
 RULES = ("rr", "wrr", "lur", "feedback")
 RULE_NAMES = {"rr": "round-robin", "wrr": "weighted round-robin", "lur": "least unfinished requests",
@@ -79,7 +79,9 @@ def run_metrics(folder: Path) -> dict:
     """One run's metrics, recomputed from its raw files with the same code that wrote summary.json."""
     run = json.loads((folder / "loadgen.json").read_text(encoding="utf-8"))
     metadata = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
-    s = summarize(_read_csv(folder / "generator.csv"), run, _read_csv(folder / "dispatcher.csv"), metadata)
+    s = summarize(_read_csv(folder / "generator.csv"), run, _read_csv(folder / "dispatcher.csv"), metadata,
+                  read_samplers(folder))
+    steal_means = [machine["mean"] for machine in (s["steal"] or {}).values() if machine is not None]
     by_class = s["p95_by_class_ms"] or {}
     throttling = s["throttling"] or {}
     return {
@@ -88,6 +90,7 @@ def run_metrics(folder: Path) -> dict:
         "throughput": s["throughput"], "offered_rate": s["offered_rate"],
         "achieved_rate": s["achieved_rate"], "rate_flag": s["rate_flag"],
         "max_send_lag_ms": s["max_send_lag_ms"], "lag_flag": s["lag_flag"],
+        "max_mean_steal_percent": max(steal_means, default=None), "steal_flag": s["steal_flag"],
         **{f"failed_{name}": s["failures"][name] for name in FAILURES},
         "dispatcher_cpu_s": s["dispatcher_cpu_s"], "mean_select_ns": s["mean_select_ns"],
         "probe_count": s["probe_count"],

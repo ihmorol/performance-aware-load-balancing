@@ -447,15 +447,20 @@ def bottleneck_step(args, config) -> None:
     limit = config.monitoring.bottleneck_cpu_percent
     lines = [f"Planned {s['planned_rate']:.2f} per s, achieved {s['achieved_rate']:.2f} per s, "
              f"rate flag {'set' if s['rate_flag'] else 'not set'}.\n",
-             "| Machine | CPU measure | Mean % | Highest % | Below the limit |", "|---|---|---|---|---|"]
+             "| Machine | CPU measure | Mean % | Highest % | Below the limit | Mean steal % | Highest steal % |",
+             "|---|---|---|---|---|---|---|"]
+    steal = s["steal"] or {}
     for machine, sampler, column in ((f"generator host {socket.gethostname()}", "host", "cpu_total_percent"),
                                      ("dispatcher machine", "dispatcher", "cpu_total_percent"),
                                      ("dispatcher process", "dispatcher", "cpu_process_percent")):
         mean, highest = _sampler_cpu(folder / f"sampler-{sampler}.csv", column)
         below = "unknown" if highest is None or limit is None else ("yes" if highest < limit else "no")
-        lines.append(f"| {machine} | {column} | {_ms(mean)} | {_ms(highest)} | {below} |")
+        stolen = steal.get(sampler) or {}
+        lines.append(f"| {machine} | {column} | {_ms(mean)} | {_ms(highest)} | {below} | "
+                     f"{_ms(stolen.get('mean'))} | {_ms(stolen.get('max'))} |")
     lines.append(f"\nLimit `monitoring.bottleneck_cpu_percent` = {limit}. Scenario {args.scenario}, rule "
-                 f"`{args.rule}`. Process CPU is a percent of one CPU.")
+                 f"`{args.rule}`. Process CPU is a percent of one CPU. Steal is the machine's CPU time the cloud "
+                 "host gave to other tenants; psutil counts it as busy CPU, so high steal makes CPU read high.")
     _print_block("bottleneck", args, folder, lines)
 
 

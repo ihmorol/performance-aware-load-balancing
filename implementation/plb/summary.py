@@ -29,12 +29,13 @@ def nearest_rank(values: list[float], q: float) -> float | None:
 
 
 def summarize(rows: list[dict], run: dict, dispatcher_rows: list[dict] | None = None,
-              metadata: dict | None = None) -> dict:
+              metadata: dict | None = None, samplers: dict[str, list[dict]] | None = None) -> dict:
     """Summarize one run's generator log rows. run holds the loadgen.json values.
 
     Response times come only from the generator rows. The dispatcher rows and
     the run metadata add the dispatcher fields. Both are None for a run sent
-    straight to a worker, and those fields are then None too.
+    straight to a worker, and those fields are then None too. samplers holds
+    the rows of each machine's sampler file (see read_samplers), for CPU steal.
     """
     window_start = run["dropped_window_s"]
     length_s = run["length_s"]
@@ -88,6 +89,18 @@ def summarize(rows: list[dict], run: dict, dispatcher_rows: list[dict] | None = 
                 for worker, counts in cpu_stat.items()
             }
 
+    # Steal is CPU time the cloud host gave to other tenants. Linux reports it;
+    # elsewhere the column is empty and the machine's steal is None.
+    steal = None
+    if samplers:
+        steal = {}
+        for name, sample_rows in samplers.items():
+            values = [float(r["cpu_steal_percent"]) for r in sample_rows if r["cpu_steal_percent"] != ""]
+            steal[name] = {"mean": sum(values) / len(values), "max": max(values)} if values else None
+    means = [s["mean"] for s in (steal or {}).values() if s is not None]
+    steal_limit = (metadata or {}).get("steal_flag_percent")
+    steal_flag = None if steal_limit is None or not means else max(means) > steal_limit
+
     return {
         "run_id": run["run_id"],
         "rule": run["rule"],
@@ -114,6 +127,8 @@ def summarize(rows: list[dict], run: dict, dispatcher_rows: list[dict] | None = 
         "probe_count": probe_count,
         "dispatcher_cpu_s": dispatcher_cpu_s,
         "throttling": throttling,
+        "steal": steal,
+        "steal_flag": steal_flag,
     }
 
 
@@ -127,9 +142,14 @@ def summarize_run_dir(run_dir: str | Path) -> Path:
     dispatcher_rows = _read_csv(dispatcher_path) if dispatcher_path.exists() else None
     metadata = json.loads(metadata_path.read_text(encoding="utf-8")) if metadata_path.exists() else None
     path = run_dir / "summary.json"
-    path.write_text(json.dumps(summarize(rows, run, dispatcher_rows, metadata), indent=2) + "\n",
+    path.write_text(json.dumps(summarize(rows, run, dispatcher_rows, metadata, read_samplers(run_dir)), indent=2) + "\n",
                     encoding="utf-8")
     return path
+
+
+def read_samplers(run_dir: str | Path) -> dict[str, list[dict]]:
+    """The rows of every sampler-<name>.csv in a run folder, by machine name."""
+    return {path.stem.removeprefix("sampler-"): _read_csv(path) for path in sorted(Path(run_dir).glob("sampler-*.csv"))}
 
 
 def _read_csv(path: Path) -> list[dict]:

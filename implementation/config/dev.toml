@@ -61,6 +61,8 @@ large = 0.2
 [monitoring]
 sampler_interval_s = 1.0
 bottleneck_cpu_percent = 80.0
+# Development value, not a pilot result; the pilot sets it.
+steal_flag_percent = 5.0
 
 [seeds]
 image_set = 1
