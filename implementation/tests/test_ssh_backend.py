@@ -136,16 +136,21 @@ def test_flush_writes_the_log_on_the_vm_and_copies_it_to_the_run_folder(tmp_path
 
 def test_a_service_sampler_runs_on_its_vm_and_its_csv_is_copied_when_it_stops(tmp_path):
     backend, runner, _ = http_backend({"nohup": "4321\n"})
+    path = tmp_path / "r1-s2-rr-1-a1" / "sampler-w1.csv"  # the run folder is named by run id
 
-    backend.start_sampler("w1", tmp_path / "sampler-w1.csv")
+    backend.start_sampler("w1", path)
     backend.stop_sampler("w1")
 
     assert runner.calls == [
+        # A sampler left by a crashed run is stopped first. [e] keeps the pattern from
+        # matching the shell that runs pkill, whose command line holds the pattern too.
+        W1 + ["pkill -u plb -f '[e]xperiments[.]sampler --out [^ ]*/sampler-w1-' || true"],
+        # The run id in the file name keeps an old sampler from writing into this run's file.
         W1 + ["cd plb/implementation && nohup .venv/bin/python -m experiments.sampler"
-              " --out /home/plb/plb-run/sampler-w1.csv --interval 1.0"
+              " --out /home/plb/plb-run/sampler-w1-r1-s2-rr-1-a1.csv --interval 1.0"
               " --pid $(systemctl show -p MainPID --value plb-worker.service) > /dev/null 2>&1 & echo $!"],
         W1 + ["kill 4321"],
-        SCP + ["plb@10.128.0.21:/home/plb/plb-run/sampler-w1.csv", str(tmp_path / "sampler-w1.csv")],
+        SCP + ["plb@10.128.0.21:/home/plb/plb-run/sampler-w1-r1-s2-rr-1-a1.csv", str(path)],
     ]
 
 

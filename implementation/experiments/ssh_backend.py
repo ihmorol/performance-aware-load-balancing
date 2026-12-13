@@ -119,7 +119,13 @@ class SshBackend(Backend):
                 [sys.executable, "-m", "experiments.sampler", "--out", str(path), "--interval", str(interval)],
                 cwd=IMPLEMENTATION)
             return
-        remote = f"{self.home}/{RUN_DIR}/sampler-{name}.csv"
+        # A sampler left running by a crashed run is stopped first. [e] keeps the pattern from
+        # matching the shell that runs pkill, whose command line holds the pattern too.
+        self._ssh(name, f"pkill -u {self.config.ssh.user} -f '[e]xperiments[.]sampler --out [^ ]*/sampler-{name}-'"
+                        " || true")
+        # The run folder is named by run id. With it in the file name, an old sampler
+        # can't write into this run's file.
+        remote = f"{self.home}/{RUN_DIR}/sampler-{name}-{Path(path).parent.name}.csv"
         pid = self._ssh(name, f"cd plb/implementation && nohup .venv/bin/python -m experiments.sampler"
                               f" --out {remote} --interval {interval}"
                               f" --pid $(systemctl show -p MainPID --value {UNITS[name]}) > /dev/null 2>&1 & echo $!")

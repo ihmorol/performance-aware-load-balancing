@@ -140,7 +140,7 @@ The local backend starts every service as a process on this machine with the por
 
 On the SSH backend, scenario 3 needs `quota.cpu_percent` and `quota.period_ms`. With either unset, `orchestrate run` in scenario 3, `orchestrate round`, and every pilot step that uses scenario 3 stop with an error before anything starts.
 
-The SSH backend (`--backend ssh`) runs the services on the cloud VMs and reaches them only with `ssh`, `scp`, and the config, so it works on any provider. It restarts the systemd units with the run's arguments, sets and reads the quota through `systemctl set-property --runtime` and `cpu.max`, reads `cpu.stat`, runs the service samplers on their VMs, and copies every log back into the run folder. Before each run it compares the two workers' CPU model and vCPU count and fails the run when they differ. Setup is in [setup/README.md](setup/README.md).
+The SSH backend (`--backend ssh`) runs the services on the cloud VMs and reaches them only with `ssh`, `scp`, and the config, so it works on any provider. It restarts the systemd units with the run's arguments, sets and reads the quota through `systemctl set-property --runtime` and `cpu.max`, reads `cpu.stat`, runs the service samplers on their VMs, and copies every log back into the run folder. A sampler's file on the VM carries the run id, and before it starts, any sampler of that service left by a crashed run is stopped with `pkill`, so no old sampler writes into a new run's file. Before each run it compares the two workers' CPU model and vCPU count and fails the run when they differ. Setup is in [setup/README.md](setup/README.md).
 
 One run follows the steps of "Orchestrator" in [spec.md](spec.md):
 
