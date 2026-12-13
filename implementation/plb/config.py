@@ -215,9 +215,10 @@ def _require_clean_git(config_path: Path) -> None:
         raise ConfigError(f"main stage needs a clean git working tree; uncommitted changes:\n{status}")
     # Tracked code can import an untracked module, and then the recorded commit
     # can't rebuild the run. Other untracked files, such as run outputs in
-    # results/ or a version record on a VM, are allowed.
+    # results/ or a version record on a VM, are allowed. results/ is left out
+    # because the pilot's send-accuracy step writes config copies there.
     untracked = _git(directory, "ls-files", "--others", "--exclude-standard", "--full-name",
-                     "--", ":(top)*.py", ":(top)*.toml")
+                     "--", ":(top)*.py", ":(top)*.toml", ":(top,exclude)results/")
     if untracked.strip():
         raise ConfigError(f"main stage needs every .py and .toml file committed; untracked:\n{untracked}")
 

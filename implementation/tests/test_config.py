@@ -102,6 +102,25 @@ def test_main_stage_refuses_untracked_code_but_allows_untracked_run_outputs(tmp_
         load_config(path)
 
 
+def test_main_stage_allows_the_config_copies_the_pilot_writes_under_results_but_not_elsewhere(tmp_path):
+    # The send-accuracy step writes config-spin-wait-*.toml into its results folder.
+    git(tmp_path, "init", "-q")
+    (tmp_path / "implementation" / "config").mkdir(parents=True)
+    path = tmp_path / "implementation" / "config" / "main.toml"
+    path.write_text(full_main_config_text(), encoding="utf-8")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-q", "-m", "init")
+    copies = tmp_path / "results" / "pilot" / "send-accuracy-20261212-120000"
+    copies.mkdir(parents=True)
+    (copies / "config-spin-wait-true.toml").write_text(full_main_config_text(), encoding="utf-8")
+
+    load_config(path)
+
+    (tmp_path / "implementation" / "config" / "other.toml").write_text("x = 1\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="implementation/config/other.toml"):
+        load_config(path)
+
+
 def test_config_hash_changes_when_one_byte_changes(tmp_path):
     path = tmp_path / "a.toml"
     data = bytearray(DEV_CONFIG.read_bytes())
