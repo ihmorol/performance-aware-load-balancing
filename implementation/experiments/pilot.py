@@ -101,17 +101,29 @@ def check_dry_run(root: Path, config, round_: int) -> list[str]:
             problems.append(f"{run_id}: no summary.json")
         scenario = int(run_rows[0]["scenario"])
         try:
-            cpu_stat = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))["cpu_stat"]
-        except (FileNotFoundError, KeyError):
+            metadata = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            metadata = {}
+        if "cpu_stat" not in metadata:
             problems.append(f"{run_id}: no cpu.stat readings in metadata.json")
-            cpu_stat = UNSUPPORTED
-        # Only scenario 3 has a quota, so the counters must stay put in scenarios 1 and 2.
+        elif not metadata.get("commit") or not metadata.get("config_hash"):
+            # Without them the analysis can't tell which code and config made the run.
+            problems += [f"{run_id}: metadata.json has no {key}" for key in ("commit", "config_hash")
+                         if not metadata.get(key)]
+        cpu_stat = metadata.get("cpu_stat", UNSUPPORTED)
+        # Only scenario 3 has a quota, so the counters must stay put in scenarios 1 and 2,
+        # and rise on w2 in scenario 3 wherever the backend reads cgroups.
         if scenario != 3 and isinstance(cpu_stat, dict):
             for worker, reading in cpu_stat.items():
                 rise = reading["after"]["nr_throttled"] - reading["before"]["nr_throttled"]
                 if rise:
                     problems.append(f"{run_id}: {worker} was throttled (nr_throttled rose by {rise}) "
                                     f"in scenario {scenario}, which has no quota")
+        if scenario == 3 and isinstance(cpu_stat, dict):
+            rise = cpu_stat["w2"]["after"]["nr_throttled"] - cpu_stat["w2"]["before"]["nr_throttled"]
+            if rise <= 0:
+                problems.append(f"{run_id}: w2 was not throttled (nr_throttled rose by {rise}) in scenario 3, "
+                                "so its quota did not take effect")
         generator, dispatcher = _read_csv(folder / "generator.csv"), _read_csv(folder / "dispatcher.csv")
         if generator is None or dispatcher is None:
             problems.append(f"{run_id}: generator.csv or dispatcher.csv is missing")
@@ -524,7 +536,8 @@ def dry_run_step(args, config) -> None:
         print("\n".join(["FAIL", *(f"- {problem}" for problem in problems)]))
         sys.exit(1)
     print("PASS: all 36 runs finished, every generator row joins a dispatcher row, every summary computed, "
-          "the throttling counters stayed put in scenarios 1 and 2, and the ledger is complete.")
+          "every metadata.json has the commit and config hash, the throttling counters stayed put in scenarios "
+          "1 and 2 and rose on w2 in scenario 3 (where the backend reads cgroups), and the ledger is complete.")
 
 
 STEPS = {"images": images_step, "calibrate": calibrate_step, "sweep": sweep_step, "quota-check": quota_check_step,

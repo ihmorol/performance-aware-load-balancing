@@ -59,7 +59,10 @@ def complete_dry_run(root, config):
         write_csv(folder / "dispatcher.csv", DISPATCHER_LOG_COLUMNS,
                   [{"request_id": "warmup-w1-0", "warmup": "1"}, {"request_id": "r00000"}])
         (folder / "summary.json").write_text("{}", encoding="utf-8")
-        (folder / "metadata.json").write_text(json.dumps({"cpu_stat": "unsupported"}), encoding="utf-8")
+        (folder / "metadata.json").write_text(json.dumps(METADATA), encoding="utf-8")
+
+
+METADATA = {"commit": "a" * 40, "config_hash": "b" * 64, "cpu_stat": "unsupported"}
 
 
 def test_the_dry_run_check_passes_a_complete_round_and_names_a_run_whose_dispatcher_log_lost_a_row(tmp_path):
@@ -218,8 +221,12 @@ def test_bottleneck_shows_cpu_steal_next_to_cpu(tmp_path, monkeypatch, capsys):
 def test_dry_run_over_ssh_runs_all_36_conditions_in_its_own_folder_and_passes(tmp_path, monkeypatch, capsys):
     # The order is shuffled, so cpu.max gets the reply each run in that order expects.
     order = round_order(load_config(CLOUD_CONFIG), 0)
-    vms = cloud_steps(monkeypatch, {"cpu.stat": stat(0), W1_CPU_MAX: "max 100000\n",
-                                    "cpu.max": ["50000 100000\n" if c.scenario == 3 else "max 100000\n" for c in order]})
+    # w2's counters are read before and after each run, and rise only under the scenario 3 quota.
+    w2_stat = "10.128.0.22 cat /sys/fs/cgroup/system.slice/plb-worker.service/cpu.stat"
+    vms = cloud_steps(monkeypatch, {
+        w2_stat: [reply for c in order for reply in (stat(0), stat(7 if c.scenario == 3 else 0))],
+        "cpu.stat": stat(0), W1_CPU_MAX: "max 100000\n",
+        "cpu.max": ["50000 100000\n" if c.scenario == 3 else "max 100000\n" for c in order]})
 
     pilot.main(["dry-run", "--backend", "ssh", "--config", str(CLOUD_CONFIG), "--results", str(tmp_path),
                 "--run-length", "3"])
@@ -278,7 +285,32 @@ def test_the_dry_run_check_names_a_scenario_1_or_2_run_whose_throttling_counters
     counters = {"nr_periods": 10, "nr_throttled": 0, "throttled_usec": 0}
     moved = {**counters, "nr_throttled": 4, "throttled_usec": 900}
     cpu_stat = {"w1": {"before": counters, "after": counters}, "w2": {"before": counters, "after": moved}}
-    (folder / "metadata.json").write_text(json.dumps({"cpu_stat": cpu_stat}), encoding="utf-8")
+    (folder / "metadata.json").write_text(json.dumps({**METADATA, "cpu_stat": cpu_stat}), encoding="utf-8")
 
     assert pilot.check_dry_run(tmp_path, config, 0) == [
         f"{run_id}: w2 was throttled (nr_throttled rose by 4) in scenario 1, which has no quota"]
+
+
+def test_the_dry_run_check_names_a_scenario_3_run_whose_worker_2_was_never_throttled(tmp_path):
+    config = load_config(DEV_CONFIG)
+    complete_dry_run(tmp_path, config)
+    run_id = make_run_id(0, next(c for c in round_conditions(config) if c.scenario == 3), 1)
+    folder = next(stage_dir(tmp_path, config.stage).glob(f"*/{run_id}"))
+    counters = {"nr_periods": 10, "nr_throttled": 0, "throttled_usec": 0}
+    cpu_stat = {worker: {"before": counters, "after": counters} for worker in ("w1", "w2")}
+    (folder / "metadata.json").write_text(json.dumps({**METADATA, "cpu_stat": cpu_stat}), encoding="utf-8")
+
+    assert pilot.check_dry_run(tmp_path, config, 0) == [
+        f"{run_id}: w2 was not throttled (nr_throttled rose by 0) in scenario 3, so its quota did not take effect"]
+
+
+@pytest.mark.parametrize("key", ["commit", "config_hash"])
+def test_the_dry_run_check_names_a_run_whose_metadata_lacks_the_commit_or_config_hash(tmp_path, key):
+    config = load_config(DEV_CONFIG)
+    complete_dry_run(tmp_path, config)
+    run_id = make_run_id(0, round_conditions(config)[0], 1)
+    folder = next(stage_dir(tmp_path, config.stage).glob(f"*/{run_id}"))
+    metadata = {k: v for k, v in METADATA.items() if k != key}
+    (folder / "metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
+
+    assert pilot.check_dry_run(tmp_path, config, 0) == [f"{run_id}: metadata.json has no {key}"]
