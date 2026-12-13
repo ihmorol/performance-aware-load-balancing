@@ -1,5 +1,6 @@
 import csv
 import json
+import subprocess
 from pathlib import Path
 
 import httpx
@@ -7,11 +8,14 @@ import pytest
 
 from experiments.backends import BACKENDS
 from experiments.orchestrate import Condition, run_condition
-from experiments.ssh_backend import SshBackend, parse_cpu_max, parse_cpu_stat
+from experiments import ssh_backend
+from experiments.ssh_backend import SshBackend, parse_cpu_max, parse_cpu_stat, run_command
 from plb.config import AddressesConfig, Config, MonitoringConfig, QuotaConfig, SshConfig, git_commit
 
 KEY = str(Path("~/.ssh/plb").expanduser())
-W2 = ["ssh", "-i", KEY, "-o", "BatchMode=yes", "plb@10.128.0.22"]
+# -n: no stdin. ConnectTimeout: an unreachable VM fails in 10 s instead of hanging the run.
+SSH = ["ssh", "-n", "-i", KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
+W2 = SSH + ["plb@10.128.0.22"]
 CGROUP = "/sys/fs/cgroup/system.slice/plb-worker.service"
 
 
@@ -42,6 +46,20 @@ class FakeRunner:
 def make_backend(replies=None, config_path="config/cloud.toml"):
     runner = FakeRunner(replies)
     return SshBackend(make_config(), Path(config_path), run=runner), runner
+
+
+def test_a_command_that_hangs_is_stopped_after_two_minutes(monkeypatch):
+    seen = {}
+
+    def hang(argv, **kwargs):
+        seen.update(kwargs)
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+    monkeypatch.setattr(ssh_backend.subprocess, "run", hang)
+
+    with pytest.raises(RuntimeError, match="ssh plb@10.128.0.21 true did not finish within 120 s"):
+        run_command(["ssh", "plb@10.128.0.21", "true"])
+    assert seen["timeout"] == 120
 
 
 def test_ssh_is_registered_next_to_local():
@@ -87,9 +105,9 @@ def test_quota_apply_clear_and_read_back_send_the_exact_commands():
 
 IMPLEMENTATION = Path(__file__).resolve().parents[1]
 CONFIG = IMPLEMENTATION / "config" / "cloud.toml"
-DISP = ["ssh", "-i", KEY, "-o", "BatchMode=yes", "plb@10.128.0.20"]
-W1 = ["ssh", "-i", KEY, "-o", "BatchMode=yes", "plb@10.128.0.21"]
-SCP = ["scp", "-i", KEY, "-o", "BatchMode=yes"]
+DISP = SSH + ["plb@10.128.0.20"]
+W1 = SSH + ["plb@10.128.0.21"]
+SCP = ["scp", "-i", KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
 
 
 def http_backend(replies=None):

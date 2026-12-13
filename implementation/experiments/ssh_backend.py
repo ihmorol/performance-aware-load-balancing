@@ -24,11 +24,16 @@ from plb.config import Config, git_commit
 UNITS = {"w1": "plb-worker.service", "w2": "plb-worker.service", "dispatcher": "plb-dispatcher.service"}
 # On each VM, relative to the user's home: run files (env files, logs, sampler CSVs).
 RUN_DIR = "plb-run"
+# A command still running after this is stuck, for example on a VM that stopped answering.
+COMMAND_TIMEOUT_S = 120
 
 
 def run_command(argv: list[str]) -> str:
     """Run one ssh or scp command and return its output. Every call goes through here."""
-    result = subprocess.run(argv, capture_output=True, text=True)
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=COMMAND_TIMEOUT_S)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"{' '.join(argv)} did not finish within {COMMAND_TIMEOUT_S} s") from exc
     if result.returncode != 0:
         raise RuntimeError(f"{' '.join(argv)} failed with code {result.returncode}: {result.stderr.strip()}")
     return result.stdout
@@ -72,10 +77,12 @@ class SshBackend(Backend):
         return f"{self.config.ssh.user}@{urlsplit(self.urls[service]).hostname}"
 
     def _ssh(self, service: str, command: str) -> str:
-        return self.run(["ssh", "-i", self.key, "-o", "BatchMode=yes", self._target(service), command])
+        # -n gives the remote command no stdin; ConnectTimeout fails an unreachable VM in 10 s.
+        return self.run(["ssh", "-n", "-i", self.key, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+                         self._target(service), command])
 
     def _scp(self, source: str, destination: str) -> None:
-        self.run(["scp", "-i", self.key, "-o", "BatchMode=yes", source, destination])
+        self.run(["scp", "-i", self.key, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", source, destination])
 
     def start(self, service, rule=None, scenario=None, rate=None, run_id=None):
         # systemctl restart also starts a stopped unit.
