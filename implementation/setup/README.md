@@ -36,12 +36,14 @@ The free sizes are burstable. Record each VM's "CPU Credits Remaining" metric be
 
 ## VM install
 
-On every VM, as `plb`:
+On every VM, as `plb`. On Google Cloud, log in with `gcloud compute ssh plb@<vm>`, for example `gcloud compute ssh plb@plb-w1`. Plain `gcloud compute ssh <vm>` logs in under your own name, and the code expects the user `plb` with home `/home/plb`.
 
 ```bash
 sudo apt update && sudo apt -y install python3.12-venv git tmux
 lscpu | grep "Model name"
 ```
+
+Do this on all four VMs before the first `deploy.sh`. That script clones the repository on the other three, so they need git first, and `provision.sh` needs python3.12-venv.
 
 Both workers must show the same CPU model. If they don't, delete one and create it again.
 
@@ -77,12 +79,14 @@ Add the public key for user `plb` on the other three VMs (phase 5 of the Google 
 
 ## Sudo rule
 
-`provision.sh` installs [plb-sudoers](plb-sudoers) as `/etc/sudoers.d/plb` and checks it with `visudo`. It allows only these commands, without a password:
+`provision.sh` itself needs full sudo, because it runs `apt-get`, `install`, and `visudo`. On Google Cloud the `plb` user already has it.
+
+`provision.sh` installs [plb-sudoers](plb-sudoers) as `/etc/sudoers.d/plb` and checks it with `visudo`. That file lets the orchestrator run these commands with `sudo -n`, without a password:
 
 - `systemctl restart` and `systemctl stop` for `plb-worker.service` and `plb-dispatcher.service`
 - `systemctl set-property --runtime plb-worker.service ...` for the quota
 
-The orchestrator runs every one of them with `sudo -n`, so a missing rule fails at once instead of waiting for a password.
+It does not limit `plb`, which keeps its full sudo. The orchestrator runs every one of these commands with `sudo -n`, so a missing rule fails at once instead of waiting for a password.
 
 ## Services
 

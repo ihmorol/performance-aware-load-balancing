@@ -128,7 +128,7 @@ Do not use Spot VMs. Google can stop them at any time, which would break runs.
 
 ### Phase 4: base setup on each VM
 
-Open each VM with `gcloud compute ssh plb-w1` (and the same for the others), then:
+Open each VM as the `plb` user with `gcloud compute ssh plb@plb-w1` (and the same for the others). Plain `gcloud compute ssh plb-w1` logs in under your own name, but the code expects the user `plb` with home `/home/plb`. Then:
 
 ```bash
 sudo apt update && sudo apt -y install python3.12-venv git tmux
@@ -160,7 +160,7 @@ From `plb-gen`, `ssh -i ~/.ssh/plb plb@10.128.0.21` should now log in without a 
 
 ### Phase 6: deploy and smoke test
 
-1. Clone the repository on `plb-gen` (a GitHub token is needed if the repository is private) and deploy to the other three with the #6 deploy step.
+1. Clone the repository on `plb-gen` (a GitHub token is needed if the repository is private) and deploy to the other three with the #6 deploy step. Phase 4 must have installed git and python3.12-venv on all four first, because `deploy.sh` clones the repository on each of the other three.
 2. From `plb-gen`, check `curl http://10.128.0.21:8101/health` for each service.
 3. Run one `orchestrate run --backend ssh` per scenario and confirm that the scenario 3 run shows a rising `nr_throttled`.
 
