@@ -8,10 +8,11 @@ from pathlib import Path
 import httpx
 import pytest
 
+from experiments import pilot
 from experiments.backend import Backend
 from experiments.backends import BACKENDS
 from experiments.local_backend import LocalBackend, is_healthy
-from experiments.orchestrate import Condition, run_condition, run_round
+from experiments.orchestrate import Condition, append_ledger, run_condition, run_round
 from experiments.orchestrate import main as orchestrate_main
 from plb.config import RatesConfig, load_config
 from plb.rows import DISPATCHER_LOG_COLUMNS, GENERATOR_LOG_COLUMNS, WORKER_LOG_COLUMNS
@@ -21,14 +22,24 @@ DEV_CONFIG = IMPLEMENTATION / "config" / "dev.toml"
 
 
 class FakeBackend(Backend):
-    """Records every call. Starting the service named in fail_start raises."""
+    """Records every call. Starting the service named in fail_start raises.
+
+    With cgroups=True it reads quotas, cpu.stat, and the workers' CPUs the way
+    the VMs would; otherwise those read "unsupported", as on the local backend.
+    """
 
     name = "fake"
 
-    def __init__(self, fail_start=None):
+    def __init__(self, fail_start=None, cgroups=False):
         self.calls = []
         self.fail_start = fail_start
         self.cpu_readings = iter([1.0, 3.5])
+        self.cgroups = cgroups
+        self.quota = {}
+
+    def check_workers(self):
+        cpu = {"cpu_model": "AMD EPYC 7B13", "vcpus": 1}
+        return {"w1": cpu, "w2": cpu} if self.cgroups else "unsupported"
 
     def restart(self, service, rule=None, scenario=None, rate=None, run_id=None):
         self.calls.append(("restart", service))
@@ -40,19 +51,21 @@ class FakeBackend(Backend):
 
     def apply_quota(self, service, cpu_percent, period_ms):
         self.calls.append(("apply_quota", service, cpu_percent, period_ms))
+        self.quota[service] = {"cpu_percent": cpu_percent, "period_ms": period_ms}
         return "unsupported"
 
     def clear_quota(self, service):
         self.calls.append(("clear_quota", service))
+        self.quota.pop(service, None)
         return "unsupported"
 
     def verify_quota(self, service):
         self.calls.append(("verify_quota", service))
-        return "unsupported"
+        return self.quota.get(service, "cleared") if self.cgroups else "unsupported"
 
     def read_cpu_stat(self, service):
         self.calls.append(("read_cpu_stat", service))
-        return "unsupported"
+        return {"nr_periods": 0, "nr_throttled": 0, "throttled_usec": 0} if self.cgroups else "unsupported"
 
     def start_sampler(self, name, path):
         self.calls.append(("start_sampler", name))
@@ -268,11 +281,49 @@ def test_a_main_stage_config_that_is_not_ready_is_refused_before_any_service_sta
     assert not results.exists()
 
 
+@pytest.mark.parametrize("command", [
+    ["run", "--scenario", "3", "--rule", "rr", "--rate", "1", "--round", "0"],
+    ["round", "--round", "1"],
+])
+def test_scenario_3_is_refused_on_the_vms_when_the_quota_is_unset(tmp_path, capsys, command):
+    # dev.toml leaves [quota] empty. The local backend can't apply a quota, but the ssh backend would try.
+    results = tmp_path / "results"
+
+    with pytest.raises(SystemExit) as exit_info:
+        orchestrate_main([*command, "--backend", "ssh", "--config", str(DEV_CONFIG), "--results", str(results)])
+
+    assert exit_info.value.code != 0
+    assert "scenario 3 needs quota.cpu_percent and quota.period_ms" in capsys.readouterr().err
+    assert not results.exists()
+
+
+def no_backend(config, path):
+    raise AssertionError("a backend was created, so the command was not refused")
+
+
+@pytest.mark.parametrize("command, message", [
+    (["run", "--scenario", "1", "--rule", "rr", "--rate", "1", "--round", "1"], "main runs come only from"),
+    (["round", "--round", "0"], "main stage has rounds 1 to 5"),
+    (["round", "--round", "6"], "main stage has rounds 1 to 5"),
+])
+def test_a_main_run_can_only_come_from_one_of_the_five_rounds(tmp_path, monkeypatch, capsys, command, message):
+    monkeypatch.setitem(BACKENDS, "fake", no_backend)
+    config_path = committed_repo(tmp_path / "repo", full_main_config_text())
+    results = tmp_path / "results"
+
+    with pytest.raises(SystemExit) as exit_info:
+        orchestrate_main([*command, "--backend", "fake", "--config", str(config_path), "--results", str(results)])
+
+    assert exit_info.value.code != 0
+    assert message in capsys.readouterr().err
+    assert not results.exists()
+
+
 def test_throw_out_only_appends_a_thrown_out_row(tmp_path):
     config = load_config(DEV_CONFIG)
     run_condition(config, DEV_CONFIG, tmp_path, 1, Condition(1, "rr", 1.0), 1, FakeBackend(), load=fake_load)
 
-    orchestrate_main(["throw-out", "--results", str(tmp_path), "--run-id", "r1-s1-rr-1-a1",
+    orchestrate_main(["throw-out", "--results", str(tmp_path), "--stage", "pilot", "--run-id", "r1-s1-rr-1-a1",
                       "--reason", "host was busy"])
 
     rows = read_ledger(tmp_path)
@@ -280,6 +331,27 @@ def test_throw_out_only_appends_a_thrown_out_row(tmp_path):
     assert {k: rows[2][k] for k in ("stage", "round", "scenario", "rule", "rate", "attempt", "run_id", "reason")} == {
         "stage": "pilot", "round": "1", "scenario": "1", "rule": "rr", "rate": "1.0", "attempt": "1",
         "run_id": "r1-s1-rr-1-a1", "reason": "host was busy"}
+
+
+def test_throwing_out_a_pilot_run_leaves_the_main_run_with_the_same_id_alone(tmp_path, capsys):
+    # Pilot and main runs share the ledger and the run id pattern.
+    run_condition(load_config(DEV_CONFIG), DEV_CONFIG, tmp_path, 1, Condition(1, "rr", 1.0), 1, FakeBackend(),
+                  load=fake_load)
+    main_run = {"stage": "main", "round": 1, "scenario": 1, "rule": "rr", "rate": "1.0", "attempt": 1,
+                "run_id": "r1-s1-rr-1-a1", "reason": ""}
+    append_ledger(tmp_path, {**main_run, "status": "started"})
+    append_ledger(tmp_path, {**main_run, "status": "finished"})
+
+    orchestrate_main(["throw-out", "--results", str(tmp_path), "--stage", "pilot", "--run-id", "r1-s1-rr-1-a1",
+                      "--reason", "pilot try"])
+    rows = read_ledger(tmp_path)
+    assert (rows[-1]["stage"], rows[-1]["status"], rows[-1]["reason"]) == ("pilot", "thrown_out", "pilot try")
+
+    with pytest.raises(SystemExit):
+        orchestrate_main(["throw-out", "--results", str(tmp_path), "--stage", "main", "--run-id", "r1-s1-rr-1-a2",
+                          "--reason", "not a main run"])
+    assert "r1-s1-rr-1-a2 is not a main run" in capsys.readouterr().err
+    assert len(read_ledger(tmp_path)) == len(rows)
 
 
 def test_a_health_reply_is_ok_on_200_waits_while_warming_up_and_fails_after_a_failed_warm_up():
@@ -322,6 +394,7 @@ def test_scenario_3_on_a_backend_without_quota_records_unsupported(tmp_path):
         "run_id": "r1-s3-wrr-2-a1", "stage": "pilot", "backend": "fake", "round": 1,
         "scenario": 3, "rule": "wrr", "rate": 2.0, "attempt": 1, "run_length_s": 5.0}
     assert metadata["seeds"] == {"image_set": 1, "schedule": 1, "round_order": 1}
+    assert metadata["steal_flag_percent"] == 5.0  # from dev.toml, for the summary's steal flag
     assert metadata["dispatcher_cpu_s"] == {"start": 1.0, "end": 3.5}
     assert set(metadata["step_s"]) == {"quota", "restart", "before", "load", "after"}
     assert len(metadata["commit"]) == 40 and len(metadata["config_hash"]) == 64
@@ -332,13 +405,44 @@ def test_scenario_3_on_a_backend_without_quota_records_unsupported(tmp_path):
     assert [row["status"] for row in read_ledger(tmp_path)] == ["started", "finished"]
 
 
+@pytest.mark.parametrize("reading, what", [
+    ("check_workers", "the workers' CPU and commit check"), ("verify_quota", "the quota read-back"),
+    ("read_cpu_stat", "cpu.stat"),
+])
+def test_a_main_run_fails_when_the_backend_cannot_take_a_reading(tmp_path, reading, what):
+    main = dataclasses.replace(load_config(DEV_CONFIG), stage="main")
+    backend = FakeBackend(cgroups=True)
+    setattr(backend, reading, lambda *args: "unsupported")
+
+    assert not run_condition(main, DEV_CONFIG, tmp_path, 1, Condition(1, "rr", 1.0), 1, backend, load=fake_load)
+
+    assert read_ledger(tmp_path)[-1]["reason"] == f"RuntimeError: {what} is unsupported on the fake backend; main runs need it"
+
+
+@pytest.mark.parametrize("command", [
+    ["orchestrate", "round", "--round", "1"],
+    ["pilot", "dry-run"],
+])
+def test_a_main_stage_config_refuses_the_local_backend(tmp_path, monkeypatch, capsys, command):
+    monkeypatch.setitem(BACKENDS, "local", no_backend)
+    config_path = committed_repo(tmp_path / "repo", full_main_config_text())
+    tool = orchestrate_main if command[0] == "orchestrate" else pilot.main
+
+    with pytest.raises(SystemExit) as exit_info:
+        tool([*command[1:], "--backend", "local", "--config", str(config_path), "--results", str(tmp_path / "out")])
+
+    assert exit_info.value.code != 0
+    assert "main runs need the cloud VMs" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+
+
 def test_pilot_runs_go_in_their_own_folder_and_main_runs_in_the_scenario_folder(tmp_path):
     pilot = load_config(DEV_CONFIG)
     main = dataclasses.replace(pilot, stage="main")
     condition = Condition(1, "rr", 3.0)
 
     run_condition(pilot, DEV_CONFIG, tmp_path, 2, condition, 1, FakeBackend(), load=fake_load)
-    run_condition(main, DEV_CONFIG, tmp_path, 2, condition, 1, FakeBackend(), load=fake_load)
+    run_condition(main, DEV_CONFIG, tmp_path, 2, condition, 1, FakeBackend(cgroups=True), load=fake_load)
 
     assert (tmp_path / "pilot" / "scenario-1-uniform" / "r2-s1-rr-3-a1" / "summary.json").exists()
     assert (tmp_path / "scenario-1-uniform" / "r2-s1-rr-3-a1" / "summary.json").exists()

@@ -263,7 +263,7 @@ def test_run_folder_holds_the_schedule_the_log_and_the_run_parameters(tmp_path, 
     assert info == {
         "run_id": "cli-run", "rule": "rr", "scenario": 2, "rate": 6.0, "round": 1,
         "target": url, "length_s": 1.0, "dropped_window_s": 0.2,
-        "achieved_rate_tolerance": 0.05, "schedule_seed": "1:2:6.0:1",
+        "achieved_rate_tolerance": 0.05, "max_send_lag_ms": None, "schedule_seed": "1:2:6.0:1",
     }
     assert capsys.readouterr().out == f"sent {len(rows)} requests to {url}: {{'success': {len(rows)}}}\n"
 

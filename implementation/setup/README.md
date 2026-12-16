@@ -32,16 +32,18 @@ The `plb` user comes from the SSH key added in phase 5 (`ssh-keys="plb:KEY"`). G
 
 Follow "Azure for Students, if no card works" in [../cloud-deployment.md](../cloud-deployment.md). Create the four VMs with the administrator name `plb`, in one virtual network and subnet, with the fixed private addresses above. Allow SSH only from your own IP address. The network's default rules allow all traffic inside the virtual network, so the service ports need no extra rule.
 
-The free sizes are burstable. Record each VM's "CPU Credits Remaining" metric before and after every pilot and main run, and stop when it gets low. Reading it 180 times by hand isn't practical, so after each session open the metric for that session's time range in Azure Monitor, one chart per VM, and compare it with the start and end times in `results/ledger.csv`. Mark any run during which a VM ran out of credits as thrown out, with that reason (`experiments.orchestrate throw-out`).
+The free sizes are burstable. Record each VM's "CPU Credits Remaining" metric before and after every pilot and main run, and stop when it gets low. Reading it 180 times by hand isn't practical, so after each session open the metric for that session's time range in Azure Monitor, one chart per VM, and compare it with the start and end times in `results/ledger.csv`. Mark any run during which a VM ran out of credits as thrown out, with that reason (`experiments.orchestrate throw-out --stage pilot` or `--stage main`).
 
 ## VM install
 
-On every VM, as `plb`:
+On every VM, as `plb`. On Google Cloud, log in with `gcloud compute ssh plb@<vm>`, for example `gcloud compute ssh plb@plb-w1`. Plain `gcloud compute ssh <vm>` logs in under your own name, and the code expects the user `plb` with home `/home/plb`.
 
 ```bash
 sudo apt update && sudo apt -y install python3.12-venv git tmux
 lscpu | grep "Model name"
 ```
+
+Do this on all four VMs before the first `deploy.sh`. That script clones the repository on the other three, so they need git first, and `provision.sh` needs python3.12-venv.
 
 Both workers must show the same CPU model. If they don't, delete one and create it again.
 
@@ -77,12 +79,14 @@ Add the public key for user `plb` on the other three VMs (phase 5 of the Google 
 
 ## Sudo rule
 
-`provision.sh` installs [plb-sudoers](plb-sudoers) as `/etc/sudoers.d/plb` and checks it with `visudo`. It allows only these commands, without a password:
+`provision.sh` itself needs full sudo, because it runs `apt-get`, `install`, and `visudo`. On Google Cloud the `plb` user already has it.
+
+`provision.sh` installs [plb-sudoers](plb-sudoers) as `/etc/sudoers.d/plb` and checks it with `visudo`. That file lets the orchestrator run these commands with `sudo -n`, without a password:
 
 - `systemctl restart` and `systemctl stop` for `plb-worker.service` and `plb-dispatcher.service`
 - `systemctl set-property --runtime plb-worker.service ...` for the quota
 
-The orchestrator runs every one of them with `sudo -n`, so a missing rule fails at once instead of waiting for a password.
+It does not limit `plb`, which keeps its full sudo. The orchestrator runs every one of these commands with `sudo -n`, so a missing rule fails at once instead of waiting for a password.
 
 ## Services
 
@@ -90,7 +94,7 @@ The orchestrator runs every one of them with `sudo -n`, so a missing rule fails 
 
 The units take their arguments from an env file in `~/plb-run`. Before every restart, the orchestrator copies the config to the same path in the VM's clone and writes that file: the config path and port, and for the dispatcher also the run's rule, scenario, rate, and run id. So the sudo rule only needs a plain restart.
 
-The unit files have no CPUQuota. In scenario 3 the orchestrator sets it on worker 2 at run time with `systemctl set-property --runtime plb-worker.service CPUQuota=<q>% CPUQuotaPeriodSec=<p>ms` and reads `/sys/fs/cgroup/system.slice/plb-worker.service/cpu.max` to confirm it. In scenarios 1 and 2 it clears the quota and confirms `max`. A runtime setting lasts until the next reboot, and the orchestrator sets or clears it before every run.
+The unit files have no CPUQuota. In scenario 3 the orchestrator sets it on worker 2 at run time with `systemctl set-property --runtime plb-worker.service CPUQuota=<q>% CPUQuotaPeriodSec=<p>ms`. In scenarios 1 and 2 it clears it. systemd keeps the value for the unit's next start. After both workers have restarted, it reads `/sys/fs/cgroup/system.slice/plb-worker.service/cpu.max` on both to confirm the quota on worker 2, or `max` (no quota). Worker 1 must always read `max`. The read waits for the restart because systemd removes a stopped unit's cgroup, and the orchestrator stops every unit after each run. A runtime setting lasts until the next reboot, and the orchestrator sets or clears it before every run.
 
 ## Background jobs disabled
 
@@ -124,6 +128,16 @@ for port in 20:8100 21:8101 22:8102; do curl -s http://10.128.0.${port%%:*}:${po
 
 The health checks answer only while a service runs, so the first `orchestrate run` is the real test. The scenario 3 run's `metadata.json` must show `nr_throttled` rising on worker 2. Run one per scenario for the hardware check.
 
+Then check that systemd turned on the cpu controller for both workers. The orchestrator stops the units after each run, and a stopped unit has no cgroup, so start each worker for the check. Do it after a scenario 1 or 2 run, which clears the quota:
+
+```bash
+for vm in 21 22; do
+  ssh -i ~/.ssh/plb plb@10.128.0.$vm 'sudo -n systemctl restart plb-worker.service; cg=/sys/fs/cgroup/system.slice/plb-worker.service; cat $cg/cpu.max; grep nr_throttled $cg/cpu.stat; sudo -n systemctl stop plb-worker.service'
+done
+```
+
+While the worker runs, `cpu.max` must print `max 100000` and `cpu.stat` must have an `nr_throttled` line, on both workers. If either is missing, the unit's `CPUAccounting=yes` and `CPUWeight=100` did not take effect, and every run will fail when it reads the cgroup.
+
 ## During the main runs
 
 From the freeze to the last main run, every run records the generator VM's commit, and the orchestrator refuses a run when a VM's clone is at another commit. So in that time:
@@ -138,8 +152,8 @@ If code must change after the freeze, the runs before and after it come from dif
 
 The reset is the orchestrator's restart step, done before every run:
 
-1. Set the quota on worker 2 (scenario 3) or clear it (scenarios 1 and 2), and confirm it in `cpu.max`.
-2. Restart both worker services. This empties their queues and their per-request logs.
+1. Set the quota on worker 2 (scenario 3) or clear it (scenarios 1 and 2).
+2. Restart both worker services. This empties their queues and their per-request logs. Once both are healthy, confirm the quota in each worker's `cpu.max`.
 3. Restart the dispatcher service with the run's rule. This clears its unfinished counts, estimates, rule state, probe timing, and log, and it warms up again before it reports healthy.
 
 It does not reset the VMs themselves, the Linux page cache, or the CPU credits of a burstable VM.

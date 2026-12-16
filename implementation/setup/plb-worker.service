@@ -15,3 +15,6 @@ WorkingDirectory=/home/plb/plb/implementation
 EnvironmentFile=/home/plb/plb-run/plb-worker.env
 ExecStart=/home/plb/plb/implementation/.venv/bin/python -m worker --config ${PLB_CONFIG} --port ${PLB_PORT} --host 0.0.0.0 --log /home/plb/plb-run/worker-shutdown.csv
 Restart=no
+# These make systemd turn on the cgroup v2 cpu controller for this unit, so cpu.max and the throttling lines of cpu.stat exist in every scenario on both workers. 100 is the default weight, so scheduling doesn't change.
+CPUAccounting=yes
+CPUWeight=100

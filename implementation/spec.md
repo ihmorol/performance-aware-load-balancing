@@ -155,7 +155,7 @@ The real order of work is: build and test locally, deploy to VMs, pilot, calibra
 
 ### Monitoring
 
-- A psutil sampler on each VM and on the host writes one CSV row per second: timestamp, total CPU, CPU of the service process, RAM used. On Linux it also writes CPU steal time, which shows time taken by other tenants of the cloud machine (added by #6 for #19).
+- A psutil sampler on each VM and on the host writes one CSV row per second: timestamp, total CPU, CPU of the service process, RAM used. On Linux it also writes CPU steal time, which shows time taken by other tenants of the cloud machine (added by #6 for #19). Since 2026-12-12 the per-run summary reports each machine's mean and highest steal and flags a run whose mean steal on any machine is above `monitoring.steal_flag_percent`.
 - Dispatcher process CPU time read through the admin endpoint at start and end of each run.
 - cpu.stat counters (nr_periods, nr_throttled, throttled_usec) read from each worker service's cgroup before and after every run, in every scenario. In scenarios 1 and 2 they should not change.
 
@@ -165,8 +165,8 @@ The real order of work is: build and test locally, deploy to VMs, pilot, calibra
 - It has two backends with the same steps: a local backend that starts processes on localhost (no quota), used for tests and development, and an SSH backend for the VMs.
 - Steps for one run:
   1. Write a "started" row to the ledger.
-  2. Apply the quota to worker 2 for scenario 3 with `systemctl set-property --runtime` (CPUQuota and CPUQuotaPeriodSec), or clear it for scenarios 1 and 2. Read the cgroup's cpu.max to confirm.
-  3. Restart both worker services, then the dispatcher service with the run's rule, scenario, rate, weights, and run id. Wait until every health check passes. The dispatcher only reports healthy after its warm-up.
+  2. Apply the quota to worker 2 for scenario 3 with `systemctl set-property --runtime` (CPUQuota and CPUQuotaPeriodSec), or clear it for scenarios 1 and 2. systemd keeps the value for the unit's next start.
+  3. Restart both worker services and wait for their health checks, then read both cgroups' cpu.max to confirm: the quota on worker 2 in scenario 3, none on worker 1 and none in scenarios 1 and 2. A stopped unit has no cgroup, so the read waits for the restart. Then restart the dispatcher service with the run's rule, scenario, rate, weights, and run id. Wait until every health check passes. The dispatcher only reports healthy after its warm-up.
   4. Read cpu.stat on both workers and the dispatcher CPU time. Start the samplers.
   5. Run the load generator and wait for it to finish. It rebuilds the schedule from the same seed, which gives the same requests as the copy saved in the run folder.
   6. Read cpu.stat and dispatcher CPU time again. Stop the samplers. Ask the dispatcher and workers to write their logs. Copy every file to the host.
@@ -184,10 +184,11 @@ The real order of work is: build and test locally, deploy to VMs, pilot, calibra
 
 - Uses only requests planned after the first W seconds (the measured window).
 - Mean and p95 response time over successful requests. p95 by nearest rank: sort, take the value at position ceil(0.95 × n).
+- p95 over all measured requests by the same rank, with every failed request counted as slower than any success, so it is infinite when more than 5% failed. The week 6 comparisons and H1 to H3 use this one (decided 2026-12-12, see `notes/decisions.md`).
 - p95 per size class for scenarios 2 and 3.
 - Successful throughput: successful replies in the measured window divided by its length, shown next to the offered rate.
 - Failures by type: rejected, expired, timed out, error.
-- Achieved sending rate and largest send lag. A flag when the achieved rate misses the plan by more than the tolerance.
+- Achieved sending rate and largest send lag. A flag when the achieved rate misses the plan by more than the tolerance, and another when the largest send lag in the measured window is above `run.max_send_lag_ms` (added 2026-12-12), since a stall in the middle of a run can still send every request inside the window.
 - Dispatcher CPU seconds, mean select time, probe count, throttling counter changes.
 
 ### Pilot and calibration

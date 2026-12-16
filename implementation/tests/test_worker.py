@@ -107,7 +107,7 @@ async def test_full_queue_rejects_at_once_with_503():
         queued_task = asyncio.create_task(process_request(client, "queued", body))
         # Wait for the second request to reach the queue, however busy the machine is.
         with anyio.fail_after(5):
-            while not app.state.queue.full():
+            while app.state.queue.qsize() < 1:
                 await asyncio.sleep(0.01)
 
         with anyio.fail_after(2):
@@ -121,6 +121,22 @@ async def test_full_queue_rejects_at_once_with_503():
     assert rejected.headers[protocol.OUTCOME] == protocol.REJECTED
     assert still_running
     assert [r.status_code for r in replies] == [200, 200]
+
+
+@pytest.mark.parametrize("capacity", [1, 2, 4])
+async def test_an_idle_worker_sent_c_plus_2_requests_at_once_rejects_only_the_last(capacity):
+    # Capacity is one request processed plus C waiting, even before the consumer has taken the first.
+    gate = GatedProcess()
+    body = jpeg(120, 80)
+    async with running(create_app(queue_capacity=capacity, process=gate)) as client:
+        tasks = [asyncio.create_task(process_request(client, f"r{i}", body)) for i in range(capacity + 2)]
+        with anyio.fail_after(5):
+            rejected = await tasks[-1]
+        gate.release.set()
+        accepted = await asyncio.gather(*tasks[:-1])
+
+    assert rejected.status_code == 503
+    assert [reply.status_code for reply in accepted] == [200] * (capacity + 1)
 
 
 async def test_queued_request_past_its_budget_expires_without_image_work(tmp_path):

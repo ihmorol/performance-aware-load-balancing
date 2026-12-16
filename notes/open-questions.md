@@ -13,13 +13,15 @@ The grilling session on 2026-11-19 settled the method for most items (see `decis
 - [ ] Worker queue. Method: bounded queue, 503 at once when full, unfinished counted from assignment to any terminal outcome. Open: capacity C
 - [ ] Probes. Method: feedback rule only, one fixed small image after T seconds with no completion and nothing unfinished, counted as overhead. Open: T
 - [ ] Timeouts. Method: the dispatcher sends a time budget and the worker skips queued requests past it; dispatcher timeout D = (C + 1) × large class p95 on the quota-limited worker; generator timeout = D plus a margin. Open: D and the margin
-- [x] Latency reporting: successful requests only, p95 by nearest rank, measured on the generator's clock (see decisions.md)
+- [x] Latency reporting: p95 by nearest rank, measured on the generator's clock. The comparisons and H1 to H3 use p95 over all measured requests, with every failure counted as slower than any success; p95 over successful requests is reported next to it (see decisions.md, 2026-12-12)
 - [x] Throughput: successful replies in the measured window divided by its length, next to the offered rate (see decisions.md)
 - [ ] Resource monitoring. Method: psutil sampler every 1 second on each VM and the host, dispatcher process CPU time, cpu.stat before and after every run. Open: the bottleneck threshold
+- [ ] CPU steal limit for flagging a run (`monitoring.steal_flag_percent`, added 2026-12-12). Method: from the steal the pilot's runs show on the cloud VMs, before the freeze. Open: the value; the 5.0 in the dev configs is a placeholder
 - [x] Reset: restart the worker and dispatcher services before every run (see decisions.md and the spec's "VM setup")
 - [x] Analysis: median with min and max over five runs; "clear" means non-overlapping ranges (see decisions.md)
 - [ ] Image size classes. Method: three classes with clearly separated median processing times. Open: class boundaries and the mixed proportion (needed for p95 per size class)
 - [ ] Achieved-rate tolerance for flagging a run. Method: from the send-accuracy check at the top rate. Open: the value
+- [ ] Send lag limit for flagging a run (`run.max_send_lag_ms`, added 2026-12-12). Method: from the pilot's send-accuracy check on the generator VM. Open: the value; the 200 ms in the dev configs is a placeholder
 
 ## Cloud VMs (added 2026-11-23, issue #19)
 

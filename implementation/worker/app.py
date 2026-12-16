@@ -57,8 +57,10 @@ def create_app(
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.queue = asyncio.Queue(maxsize=queue_capacity)
-        consumer = asyncio.create_task(_consume(app.state.queue, process, log))
+        # No maxsize: app.state.unfinished decides what fits (see process_endpoint).
+        app.state.queue = asyncio.Queue()
+        app.state.unfinished = 0
+        consumer = asyncio.create_task(_consume(app.state, process, log))
         try:
             yield
         finally:
@@ -87,10 +89,14 @@ def create_app(
                 job.budget_ms = float(budget)
             except ValueError:
                 return _failed(log, job, protocol.ERROR, 400)
-        try:
-            request.app.state.queue.put_nowait(job)
-        except asyncio.QueueFull:
+        # Room for one request processed plus queue_capacity waiting. Counted here, not by
+        # the queue's length, because a job stays in the queue until the consumer wakes up,
+        # so an idle worker sent C + 1 requests at once would reject the last one.
+        state = request.app.state
+        if state.unfinished > queue_capacity:
             return _failed(log, job, protocol.REJECTED, 503)
+        state.unfinished += 1
+        state.queue.put_nowait(job)
         return await job.reply
 
     @app.get("/health")
@@ -115,22 +121,22 @@ def write_log(log: list[dict], path: str | Path) -> None:
         writer.writerows(log)
 
 
-async def _consume(queue: asyncio.Queue, process: Callable[[bytes], bytes], log: list[dict]) -> None:
+async def _consume(state, process: Callable[[bytes], bytes], log: list[dict]) -> None:
     while True:
-        job: _Job = await queue.get()
+        job: _Job = await state.queue.get()
         queue_wait_ms = (time.perf_counter() - job.arrival_perf_s) * 1000
         if job.budget_ms is not None and queue_wait_ms > job.budget_ms:
             # Nobody is waiting for this reply any more, so skip the image work.
-            _reply(job, _failed(log, job, protocol.EXPIRED, 504, queue_wait_ms))
+            _reply(state, job, _failed(log, job, protocol.EXPIRED, 504, queue_wait_ms))
             continue
         try:
             output, seconds = await asyncio.to_thread(_timed, process, job.body)
         except Exception:
             # A body Pillow can't handle fails alone; the consumer keeps going.
-            _reply(job, _failed(log, job, protocol.ERROR, 500, queue_wait_ms))
+            _reply(state, job, _failed(log, job, protocol.ERROR, 500, queue_wait_ms))
             continue
         _record(log, job, protocol.DONE, queue_wait_ms, seconds * 1000)
-        _reply(job, Response(
+        _reply(state, job, Response(
             content=output,
             media_type="image/jpeg",
             headers={
@@ -141,7 +147,9 @@ async def _consume(queue: asyncio.Queue, process: Callable[[bytes], bytes], log:
         ))
 
 
-def _reply(job: _Job, response: Response) -> None:
+def _reply(state, job: _Job, response: Response) -> None:
+    # The job is finished, whatever its outcome, so its place is free again.
+    state.unfinished -= 1
     if not job.reply.done():
         job.reply.set_result(response)
 

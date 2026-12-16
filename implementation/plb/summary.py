@@ -29,12 +29,13 @@ def nearest_rank(values: list[float], q: float) -> float | None:
 
 
 def summarize(rows: list[dict], run: dict, dispatcher_rows: list[dict] | None = None,
-              metadata: dict | None = None) -> dict:
+              metadata: dict | None = None, samplers: dict[str, list[dict]] | None = None) -> dict:
     """Summarize one run's generator log rows. run holds the loadgen.json values.
 
     Response times come only from the generator rows. The dispatcher rows and
     the run metadata add the dispatcher fields. Both are None for a run sent
-    straight to a worker, and those fields are then None too.
+    straight to a worker, and those fields are then None too. samplers holds
+    the rows of each machine's sampler file (see read_samplers), for CPU steal.
     """
     window_start = run["dropped_window_s"]
     length_s = run["length_s"]
@@ -61,6 +62,11 @@ def summarize(rows: list[dict], run: dict, dispatcher_rows: list[dict] | None = 
     rate_flag = (planned_rate == 0
                  or abs(achieved_rate - planned_rate) / planned_rate > run["achieved_rate_tolerance"])
     lags = [float(r["send_lag_ms"]) for r in measured]
+    max_lag = max(lags) if lags else None
+    # The rate flag can't see a stall in the middle of a run that still sends
+    # everything inside the window; the largest send lag can.
+    lag_limit = run.get("max_send_lag_ms")
+    lag_flag = None if lag_limit is None or max_lag is None else max_lag > lag_limit
 
     mean_select_ns = probe_count = None
     if dispatcher_rows is not None:
@@ -83,6 +89,18 @@ def summarize(rows: list[dict], run: dict, dispatcher_rows: list[dict] | None = 
                 for worker, counts in cpu_stat.items()
             }
 
+    # Steal is CPU time the cloud host gave to other tenants. Linux reports it;
+    # elsewhere the column is empty and the machine's steal is None.
+    steal = None
+    if samplers:
+        steal = {}
+        for name, sample_rows in samplers.items():
+            values = [float(r["cpu_steal_percent"]) for r in sample_rows if r["cpu_steal_percent"] != ""]
+            steal[name] = {"mean": sum(values) / len(values), "max": max(values)} if values else None
+    means = [s["mean"] for s in (steal or {}).values() if s is not None]
+    steal_limit = (metadata or {}).get("steal_flag_percent")
+    steal_flag = None if steal_limit is None or not means else max(means) > steal_limit
+
     return {
         "run_id": run["run_id"],
         "rule": run["rule"],
@@ -92,6 +110,10 @@ def summarize(rows: list[dict], run: dict, dispatcher_rows: list[dict] | None = 
         "successes": len(successes),
         "mean_ms": sum(times) / len(times) if times else None,
         "p95_ms": nearest_rank(times, 0.95),
+        # Every failed request counts as slower than any success, so a rule can't lower
+        # this p95 by failing requests. It is infinite when more than 5% failed.
+        "p95_all_ms": nearest_rank([float(r["response_ms"]) if r["outcome"] == protocol.SUCCESS else math.inf
+                                    for r in measured], 0.95),
         "p95_by_class_ms": by_class,
         "throughput": len(successes) / window_s,
         "offered_rate": run["rate"],
@@ -99,11 +121,14 @@ def summarize(rows: list[dict], run: dict, dispatcher_rows: list[dict] | None = 
         "planned_rate": planned_rate,
         "achieved_rate": achieved_rate,
         "rate_flag": rate_flag,
-        "max_send_lag_ms": max(lags) if lags else None,
+        "max_send_lag_ms": max_lag,
+        "lag_flag": lag_flag,
         "mean_select_ns": mean_select_ns,
         "probe_count": probe_count,
         "dispatcher_cpu_s": dispatcher_cpu_s,
         "throttling": throttling,
+        "steal": steal,
+        "steal_flag": steal_flag,
     }
 
 
@@ -117,9 +142,14 @@ def summarize_run_dir(run_dir: str | Path) -> Path:
     dispatcher_rows = _read_csv(dispatcher_path) if dispatcher_path.exists() else None
     metadata = json.loads(metadata_path.read_text(encoding="utf-8")) if metadata_path.exists() else None
     path = run_dir / "summary.json"
-    path.write_text(json.dumps(summarize(rows, run, dispatcher_rows, metadata), indent=2) + "\n",
+    path.write_text(json.dumps(summarize(rows, run, dispatcher_rows, metadata, read_samplers(run_dir)), indent=2) + "\n",
                     encoding="utf-8")
     return path
+
+
+def read_samplers(run_dir: str | Path) -> dict[str, list[dict]]:
+    """The rows of every sampler-<name>.csv in a run folder, by machine name."""
+    return {path.stem.removeprefix("sampler-"): _read_csv(path) for path in sorted(Path(run_dir).glob("sampler-*.csv"))}
 
 
 def _read_csv(path: Path) -> list[dict]:
