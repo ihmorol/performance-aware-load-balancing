@@ -8,7 +8,7 @@ Few indexed recent papers. 3 usable. All report means. Repetition weak or missin
 ### Cited Findings
 - Ma, Chi 2022, IEEE Access 10:14311-14324. Verified (Crossref + PDF). Downloaded: papers/2022_Ma_NginxLoadBalancingEval.pdf. Nginx WRR, IP_HASH, LEAST_CONN, NEW_HASH. JMeter 200 to 3000 threads, 5 min per step. Mean response time, failure rate, throughput. No percentiles. No repetitions stated for load tests. [IEEE](https://doi.org/10.1109/ACCESS.2022.3146422)
 - Aslanpour et al. 2024, FGCS 154:266-280, CC BY. Verified. Downloaded: papers/2024_Aslanpour_ServerlessEdgeLB.pdf. Real Pi/Jetson cluster, K3s, OpenFaaS, Envoy. RR, random, profiled WRR, least-request. At least 3 runs, 10 min, mean + SE. p90 shown; p95/p99 said similar, not shown. [FGCS](https://doi.org/10.1016/j.future.2024.01.020)
-- Faridah, Suranegara 2026, JAIC 10(1):900-909, CC BY-SA. Verified. Downloaded: papers/2026_Faridah_HomogeneousHeterogeneousLB.pdf. Proxmox VMs, 2 vCPU, RAM 2/4/6 GiB. Nginx + Nginx Plus. RR, IP hash, random (equal servers); least response time, LC, WLC (unequal servers). 5 runs, means only. Indonesian national journal, lower tier. [JAIC](https://doi.org/10.30871/jaic.v10i1.11614)
+- Faridah, Suranegara 2026, JAIC 10(1):900-909, CC BY-SA. Verified. Downloaded: dropped/papers/2026_Faridah_HomogeneousHeterogeneousLB.pdf. Proxmox VMs, 2 vCPU, RAM 2/4/6 GiB. Nginx + Nginx Plus. RR, IP hash, random (equal servers); least response time, LC, WLC (unequal servers). 5 runs, means only. Indonesian national journal, lower tier. [JAIC](https://doi.org/10.30871/jaic.v10i1.11614)
 
 ### Inferences
 - Testbeds: small VM or SBC clusters. Workloads: web pages or ML inference. None slows one worker with a CPU quota.
@@ -58,7 +58,7 @@ Means only, few runs, confounded designs, no overhead measured, heavy simulation
 Two usable: Lohumi 2023 (taxonomy), Devi 2024 (SLR, simulation share).
 
 ### Cited Findings
-- Lohumi et al. 2023, IEEE Access 11:134517-134530. Taxonomy: static, dynamic, hybrid, nature-inspired. Verified. Downloaded: papers/2023_Lohumi_CloudLoadBalancingReview.pdf. [IEEE](https://doi.org/10.1109/ACCESS.2023.3337146)
+- Lohumi et al. 2023, IEEE Access 11:134517-134530. Taxonomy: static, dynamic, hybrid, nature-inspired. Verified. Downloaded: dropped/papers/2023_Lohumi_CloudLoadBalancingReview.pdf. [IEEE](https://doi.org/10.1109/ACCESS.2023.3337146)
 - Devi et al. 2024, Artificial Intelligence Review 57:276. SLR of 63 papers, 2014-2024. Verified. Downloaded: papers/2024_Devi_SLRLoadBalancingScheduling.pdf. [Springer](https://doi.org/10.1007/s10462-024-10925-w)
 
 ### Inferences

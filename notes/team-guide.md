@@ -408,7 +408,7 @@ The course wants 10 to 15 pages with these sections and at least 8 references (`
 | Challenges and limitations | One host, two workers, one workload, a quota is not a slower machine, five runs per condition | Sections 6, 7, and 10 of this guide |
 | Future trends or recommendations | Which rule fits setups like ours; speed changing during a run; size-aware rules; more workers | Results plus the dropped items in the implementation plan |
 | Conclusion | What held and what didn't | H1 to H3 verdicts |
-| References | At least 8, each tied to a claim | `paper/references.md` (15 planned) |
+| References | At least 8, each tied to a claim | `paper/references.md` (16 on the reading list) |
 
 Things to bring from our side, which no tool can give:
 

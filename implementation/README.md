@@ -13,6 +13,7 @@ The build follows [spec.md](spec.md) and the order in [ORCHESTRATION.md](ORCHEST
 - `setup/`: the cloud VM setup guide, systemd units, the sudo rule, and the provision and deploy scripts. Not yet run on real VMs.
 - `config/dev.toml`: development values for localhost. `config/cloud.toml` has the same values with the four cloud VMs' addresses, the `[ssh]` section, and a development quota for the scenario 3 smoke test. Neither holds pilot results.
 - `tests/`: the test suite.
+- The code explained in plain words, with one real request traced through the logs: `notes/project-explained/3-code.md` at the repository root.
 
 ## Setting up
 

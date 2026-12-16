@@ -1,0 +1,546 @@
+{
+  "name": "run-flow",
+  "title": "One run and the round around it",
+  "caption": "How experiments/orchestrate.py runs a round: each of the 36 conditions gets a backend and the same run steps, every outcome goes to the ledger, and after five rounds experiments/analysis turns the run folders into the verdicts.",
+  "page": "a4-portrait",
+  "writing": {
+    "forbid_dashes": true,
+    "max_title_words": 5,
+    "banned_words": [
+      "delve",
+      "moreover",
+      "furthermore",
+      "underscore",
+      "additionally",
+      "utilize",
+      "leverage",
+      "robust",
+      "seamless",
+      "pivotal",
+      "crucial",
+      "landscape",
+      "tapestry",
+      "testament",
+      "vibrant",
+      "showcase",
+      "foster",
+      "enhance",
+      "intricate",
+      "interplay",
+      "realm"
+    ]
+  },
+  "elements": [
+    {
+      "type": "group",
+      "id": "g1",
+      "x": 46,
+      "y": 24,
+      "w": 756,
+      "h": 118,
+      "tab": "1 · orchestrate.py"
+    },
+    {
+      "type": "group",
+      "id": "g2",
+      "x": 46,
+      "y": 178,
+      "w": 756,
+      "h": 118,
+      "tab": "2 · make_backend()"
+    },
+    {
+      "type": "group",
+      "id": "g3",
+      "x": 46,
+      "y": 332,
+      "w": 756,
+      "h": 522,
+      "tab": "3 · run_condition()"
+    },
+    {
+      "type": "group",
+      "id": "g4",
+      "x": 46,
+      "y": 890,
+      "w": 756,
+      "h": 214,
+      "tab": "4 · experiments/analysis"
+    },
+    {
+      "type": "box",
+      "id": "main",
+      "x": 66,
+      "y": 46,
+      "w": 300,
+      "h": 76,
+      "tone": "blue",
+      "number": 1,
+      "title": "Start: main()",
+      "size": 12,
+      "lines": [
+        "load_config(): main-stage guards",
+        "run = one condition, round = 36"
+      ]
+    },
+    {
+      "type": "box",
+      "id": "round",
+      "x": 390,
+      "y": 46,
+      "w": 300,
+      "h": 76,
+      "tone": "blue",
+      "number": 2,
+      "title": "run_round()",
+      "size": 12,
+      "lines": [
+        "round_order(): seeded shuffle, saved",
+        "ledger_state(): skip finished runs"
+      ]
+    },
+    {
+      "type": "box",
+      "id": "local",
+      "x": 66,
+      "y": 200,
+      "w": 346,
+      "h": 76,
+      "tone": "cyan",
+      "number": 3,
+      "title": "LocalBackend",
+      "size": 12,
+      "lines": [
+        "local_backend.py: a process per service",
+        "no cgroups: quota, cpu.stat unsupported"
+      ]
+    },
+    {
+      "type": "box",
+      "id": "ssh",
+      "x": 436,
+      "y": 200,
+      "w": 346,
+      "h": 76,
+      "tone": "cyan",
+      "number": 4,
+      "title": "SshBackend",
+      "size": 12,
+      "lines": [
+        "ssh_backend.py: only ssh and scp",
+        "systemctl restart, set-property, cgroup files"
+      ]
+    },
+    {
+      "type": "row",
+      "y": 354,
+      "h": 76,
+      "x0": 66,
+      "x1": 782,
+      "gap": 24,
+      "items": [
+        {
+          "type": "box",
+          "id": "start",
+          "tone": "gray",
+          "number": 5,
+          "title": "Start the record",
+          "size": 12,
+          "lines": [
+            "make_run_id(), new folder",
+            "append_ledger(started)"
+          ]
+        },
+        {
+          "type": "box",
+          "id": "pre",
+          "tone": "cyan",
+          "number": 6,
+          "title": "Pre-flight check",
+          "size": 12,
+          "lines": [
+            "check_workers(): CPU, commit",
+            "ssh only; local: unsupported"
+          ]
+        },
+        {
+          "type": "box",
+          "id": "quota",
+          "tone": "cyan",
+          "number": 7,
+          "title": "Quota on w2",
+          "size": 12,
+          "lines": [
+            "scenario 3: apply_quota()",
+            "else clear; verify_quota()"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "restart",
+      "x": 66,
+      "y": 454,
+      "w": 716,
+      "h": 92,
+      "tone": "blue",
+      "number": 8,
+      "title": "Restart in order, wait_healthy()",
+      "cell_arrows": true,
+      "cells": [
+        {
+          "title": "w1 and w2",
+          "line": "restart, health"
+        },
+        {
+          "title": "dispatcher",
+          "line": "rule, run id"
+        },
+        {
+          "title": "warm_up()",
+          "line": "K images each"
+        },
+        {
+          "title": "health 200",
+          "line": "probes: feedback"
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "y": 570,
+      "h": 76,
+      "x0": 66,
+      "x1": 782,
+      "gap": 24,
+      "items": [
+        {
+          "type": "box",
+          "id": "before",
+          "tone": "gray",
+          "number": 9,
+          "title": "Before the load",
+          "size": 12,
+          "lines": [
+            "read_cpu_stat() on w1, w2",
+            "dispatcher CPU, 4 samplers"
+          ]
+        },
+        {
+          "type": "box",
+          "id": "load",
+          "tone": "blue",
+          "number": 10,
+          "title": "Send the load",
+          "size": 12,
+          "lines": [
+            "run_loadgen(): subprocess",
+            "see the request figure"
+          ]
+        },
+        {
+          "type": "box",
+          "id": "after",
+          "tone": "gray",
+          "number": 11,
+          "title": "After the load",
+          "size": 12,
+          "lines": [
+            "counters, CPU again",
+            "stop samplers, flush() logs"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "y": 670,
+      "h": 76,
+      "x0": 66,
+      "x1": 782,
+      "gap": 24,
+      "items": [
+        {
+          "type": "box",
+          "id": "write",
+          "tone": "purple",
+          "number": 12,
+          "title": "Write the results",
+          "w": 260,
+          "size": 12,
+          "lines": [
+            "metadata.json: commit, hash, seeds",
+            "summarize_run_dir(): summary.json"
+          ]
+        },
+        {
+          "type": "diamond",
+          "id": "err",
+          "w": 200,
+          "h": 72,
+          "title": "Any step failed?",
+          "lines": [
+            "an exception"
+          ]
+        },
+        {
+          "type": "box",
+          "id": "fin",
+          "tone": "green",
+          "number": 13,
+          "title": "Finished",
+          "size": 12,
+          "lines": [
+            "append_ledger(finished)",
+            "finally: backend.close()"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "box",
+      "id": "failed",
+      "x": 350,
+      "y": 770,
+      "w": 432,
+      "h": 64,
+      "tone": "red",
+      "title": "Failed",
+      "size": 12,
+      "lines": [
+        "append_ledger(failed, reason); run once more at the end of the round"
+      ]
+    },
+    {
+      "type": "box",
+      "id": "ledger",
+      "x": 66,
+      "y": 770,
+      "w": 260,
+      "h": 64,
+      "tone": "gray",
+      "title": "The ledger",
+      "size": 12,
+      "lines": [
+        "ledger.csv: rows only appended"
+      ]
+    },
+    {
+      "type": "box",
+      "id": "recompute",
+      "x": 66,
+      "y": 912,
+      "w": 470,
+      "h": 76,
+      "tone": "purple",
+      "number": 14,
+      "title": "Recompute every run",
+      "size": 12,
+      "lines": [
+        "load_runs(): finished runs from the ledger; run_metrics() calls summarize()",
+        "conditions(): median, min, max per scenario, rate and rule"
+      ]
+    },
+    {
+      "type": "diamond",
+      "id": "five",
+      "cx": 660,
+      "cy": 950,
+      "w": 200,
+      "h": 72,
+      "title": "5 runs each?",
+      "lines": [
+        "compare()"
+      ]
+    },
+    {
+      "type": "row",
+      "y": 1012,
+      "h": 72,
+      "x0": 66,
+      "x1": 782,
+      "gap": 24,
+      "connect": false,
+      "items": [
+        {
+          "type": "box",
+          "id": "clear",
+          "tone": "purple",
+          "number": 15,
+          "title": "Clear or not",
+          "w": 260,
+          "size": 12,
+          "lines": [
+            "clear only if ranges don't overlap",
+            "comparisons(): 6 pairs each"
+          ]
+        },
+        {
+          "type": "box",
+          "id": "verdict",
+          "tone": "orange",
+          "number": 16,
+          "title": "Verdicts and report",
+          "w": 260,
+          "thick": true,
+          "size": 12,
+          "lines": [
+            "hypotheses(): H1 to H3",
+            "overhead(), plots, report.md"
+          ]
+        },
+        {
+          "type": "box",
+          "id": "unknown",
+          "tone": "gray",
+          "title": "Unknown",
+          "size": 12,
+          "lines": [
+            "under 5 runs"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "arrow",
+      "from": "main.right",
+      "to": "round.left"
+    },
+    {
+      "type": "arrow",
+      "from": "round.bottom@0.15",
+      "to": "local.top@0.9",
+      "via_y": 160,
+      "label": "local",
+      "label_at": "end",
+      "label_side": "left"
+    },
+    {
+      "type": "arrow",
+      "from": "round.bottom@0.85",
+      "to": "ssh.top@0.5",
+      "via_y": 160,
+      "label": "ssh",
+      "label_at": "end",
+      "label_side": "right"
+    },
+    {
+      "type": "arrow",
+      "from": [
+        424,
+        296
+      ],
+      "to": "start.top@0.95",
+      "label": "for each condition",
+      "label_at": [
+        432,
+        324
+      ],
+      "via": [
+        [
+          424,
+          314
+        ],
+        [
+          277,
+          314
+        ]
+      ],
+      "label_anchor": "start"
+    },
+    {
+      "type": "arrow",
+      "from": "quota.bottom",
+      "to": "restart.top@0.8445"
+    },
+    {
+      "type": "arrow",
+      "from": "restart.bottom@0.155",
+      "to": "before.top"
+    },
+    {
+      "type": "arrow",
+      "from": "after.bottom",
+      "to": "write.top",
+      "via_y": 658
+    },
+    {
+      "type": "arrow",
+      "from": "err.bottom",
+      "to": "failed.top@0.2315",
+      "label": "YES",
+      "label_side": "right"
+    },
+    {
+      "type": "arrow",
+      "from": "fin.right",
+      "to": "round.right",
+      "via": [
+        [
+          822,
+          708
+        ],
+        [
+          822,
+          84
+        ]
+      ],
+      "style": "loop",
+      "label": "next condition",
+      "label_at": "end",
+      "label_side": "above"
+    },
+    {
+      "type": "arrow",
+      "from": [
+        424,
+        854
+      ],
+      "to": "recompute.top@0.7617",
+      "label": "after 5 rounds",
+      "label_side": "right"
+    },
+    {
+      "type": "arrow",
+      "from": "recompute.right",
+      "to": "five.left"
+    },
+    {
+      "type": "arrow",
+      "from": "five.bottom",
+      "to": "clear.top",
+      "via_y": 1000,
+      "label": "YES",
+      "label_side": "right"
+    },
+    {
+      "type": "arrow",
+      "from": "five.right",
+      "to": "unknown.right",
+      "via": [
+        [
+          795,
+          950
+        ],
+        [
+          795,
+          1048
+        ]
+      ],
+      "label": "NO",
+      "label_at": "start",
+      "label_side": "above"
+    },
+    {
+      "type": "arrow",
+      "from": "clear.right",
+      "to": "verdict.left"
+    },
+    {
+      "type": "arrow",
+      "from": "unknown.left",
+      "to": "verdict.right"
+    }
+  ]
+}

@@ -8,6 +8,29 @@ All PDFs are in [literature/papers/](literature/papers/).
 
 The claims below follow the revised proposal. Our feedback rule is the SED-style rule (unfinished + 1) × recent average processing time. Prequal motivates the signals it uses but is not the source of the formula, and the slowed worker has a fixed CPU quota for the whole run.
 
+## The reading list (16 papers, 2026-12-16)
+
+On 2026-12-16 the team cut the list from 30 papers to these 16, ranked by importance. All are published and peer reviewed. Entries marked "dropped" below stay as the record; their PDFs and summaries moved to [literature/dropped/](literature/dropped/). Why each was dropped is in `notes/project-explained/2-literature.md`.
+
+| # | Reference | Claim it supports |
+|---|---|---|
+| 1 | Selen et al., Queueing Systems 84, 2016 | Our rule is SED; SED equals join the shortest queue at equal speeds (H1) |
+| 2 | Abdul Jaleel et al., Queueing Systems 102, 2022 | Speed-unaware rules do worse when speeds differ, most at heavy load (H2) |
+| 3 | Gardner et al., Performance Evaluation 145, 2021 | SED-d defined; same as JSQ-d at near-equal speeds |
+| 4 | Michaelis et al., L3, Middleware 2024 | Closest system to our rule |
+| 5 | Aslanpour et al., FGCS 154, 2024 | Weighted round-robin weights from measured throughput |
+| 6 | Papadopoulos et al., IEEE TSE 47(8), 2021 | Repeats and reporting the spread |
+| 7 | Abedi and Brecht, ICPE 2017 | Shuffled run order |
+| 8 | Kogias et al., Lancet, USENIX ATC 2019 | Open-loop load and achieved-rate checks |
+| 9 | Wydrowski et al., Prequal, NSDI 2024 | In-flight requests and latency as signals (entry 1 below) |
+| 10 | Dean and Barroso, The Tail at Scale, CACM 2013 | Report the tail, p95 (entry 3 below) |
+| 11 | Devi et al., Artificial Intelligence Review 57, 2024 | Most studies use simulators |
+| 12 | Saokar et al., ServiceRouter, OSDI 2023 | Least outstanding requests is a production default |
+| 13 | Ma and Chi, IEEE Access 10, 2022 | Testbed comparisons report averages without stated repeats |
+| 14 | Lu et al., Join-Idle-Queue, Performance Evaluation 68(11), 2011 | Dispatcher information can be out of date (entry 2 below) |
+| 15 | Xie, Grosof and Scully, POMACS 8(1), 2024 | Job size matters at high load; p95 per size |
+| 16 | Kaffes et al., Hermod, SoCC 2022 | Least-loaded rules matter with mixed job times; equal overhead for all rules |
+
 ## Group A: frozen slide 9 references and the 2026-11-12 list
 
 ### 1. Load is not what you should balance: Introducing Prequal (frozen)
@@ -49,85 +72,85 @@ Claims it supports:
 - Unequal components and interference create long tails even at moderate load. Scenario 3, with one CPU-quota-limited worker, is a small controlled case of this.
 - We report the spread across five runs for the same reason.
 
-### 4. Sparrow: Distributed, Low Latency Scheduling (frozen)
+### 4. Sparrow: Distributed, Low Latency Scheduling (frozen) (dropped 2026-12-16)
 
 - Kay Ousterhout, Patrick Wendell, Matei Zaharia, Ion Stoica (UC Berkeley)
 - SOSP '13: 24th ACM Symposium on Operating Systems Principles, pages 69-84, 2013
 - DOI 10.1145/2517349.2522716 (ACM)
-- PDF: [2013_Ousterhout_Sparrow.pdf](literature/papers/2013_Ousterhout_Sparrow.pdf)
+- PDF: [2013_Ousterhout_Sparrow.pdf](literature/dropped/papers/2013_Ousterhout_Sparrow.pdf)
 
 Claims it supports:
 
 - At millisecond scales, delay in spreading scheduler state matters, and stale state hurts placement. Background for the feedback rule's estimate, which is always somewhat old.
 - Sampling-based placement (batch sampling, late binding) sits between blind and fully informed routing. Background section only.
 
-### 5. Maglev: A Fast and Reliable Software Network Load Balancer (frozen)
+### 5. Maglev: A Fast and Reliable Software Network Load Balancer (frozen) (dropped 2026-12-16)
 
 - Daniel E. Eisenbud, Cheng Yi, Carlo Contavalli, Cody Smith, Roman Kononov, Eric Mann-Hielscher, Ardas Cilingiroglu, Bin Ye, Yaojun Cai, Andrew Shakhayev (Google)
 - NSDI '16: 13th USENIX Symposium on Networked Systems Design and Implementation, 2016
 - https://www.usenix.org/conference/nsdi16/technical-sessions/presentation/eisenbud
-- PDF: [2016_Eisenbud_Maglev.pdf](literature/papers/2016_Eisenbud_Maglev.pdf) (USENIX/Google copy)
+- PDF: [2016_Eisenbud_Maglev.pdf](literature/dropped/papers/2016_Eisenbud_Maglev.pdf) (USENIX/Google copy)
 
 Claims it supports:
 
 - Production load balancers spread packets and connections at the network level before any application-level rule sees a request. Used in the background section to place dispatcher-level routing.
 
-### 6. An Updated Performance Comparison of Virtual Machines and Linux Containers (frozen)
+### 6. An Updated Performance Comparison of Virtual Machines and Linux Containers (frozen) (dropped 2026-12-16)
 
 - Wesley Felter, Alexandre Ferreira, Ram Rajamony, Juan Rubio (IBM Research)
 - ISPASS 2015: IEEE International Symposium on Performance Analysis of Systems and Software, pages 171-172, 2015
 - DOI 10.1109/ISPASS.2015.7095802 (IEEE)
-- PDF: [2015_Felter_VMsVsContainers.pdf](literature/papers/2015_Felter_VMsVsContainers.pdf) (IBM research report copy hosted by Harvard)
+- PDF: [2015_Felter_VMsVsContainers.pdf](literature/dropped/papers/2015_Felter_VMsVsContainers.pdf) (IBM research report copy hosted by Harvard)
 
 Claims it supports:
 
 - VM overhead over native performance is real but usually small for CPU-bound work. Per the revised proposal, this reference stays only if the paper discusses virtualization overhead, for example in the limitations section.
 
-### 7. Distributed Join-the-Idle-Queue for Low Latency Cloud Services
+### 7. Distributed Join-the-Idle-Queue for Low Latency Cloud Services (dropped 2026-12-16)
 
 - Chunpu Wang, Chen Feng, Julian Cheng (University of British Columbia Okanagan)
 - IEEE/ACM Transactions on Networking, volume 26, number 5, pages 2309-2319, October 2018
 - DOI 10.1109/TNET.2018.2869092, arXiv:1709.10119
-- PDF: [2018_Wang_DistributedJIQ.pdf](literature/papers/2018_Wang_DistributedJIQ.pdf) (arXiv version of the ToN paper)
+- PDF: [2018_Wang_DistributedJIQ.pdf](literature/dropped/papers/2018_Wang_DistributedJIQ.pdf) (arXiv version of the ToN paper)
 
 Claims it may support:
 
 - Differences between dispatching policies concentrate away from the light-load end. A possible citation for H3 (no clear difference at the lightest rate), which the revised proposal states without a source.
 
-### 8. The power of two choices in randomized load balancing
+### 8. The power of two choices in randomized load balancing (dropped 2026-12-16)
 
 - Michael D. Mitzenmacher
 - IEEE Transactions on Parallel and Distributed Systems, volume 12, number 10, pages 1094-1104, 2001
 - DOI 10.1109/71.963420 (IEEE)
-- PDF: [2001_Mitzenmacher_PowerOfTwoChoices.pdf](literature/papers/2001_Mitzenmacher_PowerOfTwoChoices.pdf) (author copy, Harvard)
+- PDF: [2001_Mitzenmacher_PowerOfTwoChoices.pdf](literature/dropped/papers/2001_Mitzenmacher_PowerOfTwoChoices.pdf) (author copy, Harvard)
 
 Claims it may support:
 
 - Picking the less loaded of a small sample cuts queueing delay sharply compared with blind choice. With two workers, least unfinished requests looks at both, so it is the full version of this idea. Background for rule 3.
 
-### 9. Critical Limitations of the Least Outstanding Request Load Balancing Policy in Service Meshes for Large-Scale Microservice Applications
+### 9. Critical Limitations of the Least Outstanding Request Load Balancing Policy in Service Meshes for Large-Scale Microservice Applications (dropped 2026-12-16)
 
 - Andrea Detti, Ludovico Funari (University of Rome Tor Vergata)
 - IEEE Transactions on Network and Service Management, 2025
 - DOI 10.1109/TNSM.2025.3593870
-- PDF: [2025_Detti_LeastOutstandingRequest.pdf](literature/papers/2025_Detti_LeastOutstandingRequest.pdf) (author-hosted accepted version, retrieved via a Wayback capture of the author's group page; a 2024 preprint also exists on TechRxiv, DOI 10.36227/techrxiv.170906303.32793543)
+- PDF: [2025_Detti_LeastOutstandingRequest.pdf](literature/dropped/papers/2025_Detti_LeastOutstandingRequest.pdf) (author-hosted accepted version, retrieved via a Wayback capture of the author's group page; a 2024 preprint also exists on TechRxiv, DOI 10.36227/techrxiv.170906303.32793543)
 
 Claims it may support:
 
 - The least outstanding request policy, the industry name for our least unfinished requests rule, has measured failure modes in large service meshes. Context only. Our two-worker testbed does not test those failure modes, and we do not claim the feedback rule fixes them.
 
-### 10. Slicer: Auto-sharding for datacenter applications
+### 10. Slicer: Auto-sharding for datacenter applications (dropped 2026-12-16)
 
 - Atul Adya, Daniel Myers, Jon Howell, Jeremy Elson, Colin Meek, Vishesh Khemani, Stefan Fulger, Pan Gu, Luca Qian, Jason Wei, Hrishikesh Amur, Amit Bhayapudi, Nishant Shyamkumar, Neeraj Khadka, Stephen Connors, Peter Buhrdorf, Umar Javed (Google)
 - OSDI '16: 13th USENIX Symposium on Operating Systems Design and Implementation, 2016
 - https://www.usenix.org/conference/osdi16/technical-sessions/presentation/adya
-- PDF: [2016_Adya_Slicer.pdf](literature/papers/2016_Adya_Slicer.pdf) (USENIX open access)
+- PDF: [2016_Adya_Slicer.pdf](literature/dropped/papers/2016_Adya_Slicer.pdf) (USENIX open access)
 
 Claims it may support:
 
 - Production systems balance load with measured performance and judge it by tail percentiles. Background only; cut it if the paper has enough production context from Prequal and Maglev.
 
-### 11. Issues and Challenges of Load Balancing Techniques in Cloud Computing: A Survey
+### 11. Issues and Challenges of Load Balancing Techniques in Cloud Computing: A Survey (dropped 2026-12-16)
 
 - Pawan Kumar, Rakesh Kumar
 - ACM Computing Surveys, volume 51, number 6, article 120, February 2019
@@ -138,7 +161,7 @@ Claims it may support:
 
 - A taxonomy of cloud load balancing techniques, static versus dynamic, for the literature review. Devi et al. (2024) and Lohumi et al. (2023) in group B cover the same ground more recently, so the paper probably needs only one or two surveys.
 
-### 12. Load balancing techniques in cloud computing environment: A review
+### 12. Load balancing techniques in cloud computing environment: A review (dropped 2026-12-16)
 
 - Dalia Abdulkareem Shafiq, N. Z. Jhanjhi, Azween Abdullah
 - Journal of King Saud University - Computer and Information Sciences, volume 34, number 7, pages 3910-3933, 2022
@@ -174,8 +197,8 @@ From the table in `paper/revised-proposal.md`. Numbers in the last column are th
 | Abedi and Brecht, ICPE 2017 | Shuffled run order | 17 |
 | Kogias et al., Lancet, USENIX ATC 2019 | Open-loop load generation and achieved-rate checks | 16 |
 
-The other gap analysis papers (ServiceRouter, Horus, Hermod, Tahir et al., Xie et al., Ma and Chi, Faridah and Suranegara, Lohumi et al., Ugedal and Kumar) are candidates. Each one enters the paper only with a claim it supports.
+Four more gap analysis papers are on the reading list: ServiceRouter, Ma and Chi, Xie et al., and Hermod. The other five (Horus, Tahir et al., Faridah and Suranegara, Lohumi et al., Ugedal and Kumar) were dropped on 2026-12-16.
 
 ## Count
 
-Group A gives 6 frozen references and group B adds 9, so the planned list has 15 before any cut. Felter et al. is conditional. Either way the course minimum of 8 is met.
+The reading list has 16 papers: 3 of the frozen six from group A (Prequal, Join-Idle-Queue, The Tail at Scale) and 13 from group B. The course minimum of 8 is met.
