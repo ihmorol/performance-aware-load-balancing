@@ -38,7 +38,7 @@ New to the project? Start with [notes/team-guide.md](notes/team-guide.md), which
 |---|---|
 | `final/` | Frozen deliverables, do not edit |
 | `paper/` | Term paper workspace |
-| `implementation/` | Dispatcher, workers, experiments, and the cloud deployment plan (cloud setup and pilot tools built, not yet run on cloud VMs) |
+| `implementation/` | Dispatcher, workers, experiments, and the testbed setup (team PC testbed built and smoke tested on 2026-12-16; pilot not yet run) |
 | `results/` | Measurements, one folder per scenario |
 | `notes/` | Decisions and open questions |
 | `skills/` | The writing rules used across this repo |

@@ -1,0 +1,17 @@
+provider: unknown
+machine_type: unknown
+zone: unknown
+cpu_model: AMD Ryzen 5 5600G with Radeon Graphics
+vcpus: 1
+ram_mb: 2906
+os: Ubuntu 24.04.5 LTS
+kernel: 6.8.0-155-generic
+systemd: systemd 255 (255.4-1ubuntu8.19)
+cgroup: v2
+python: 3.12.3
+fastapi: 0.165.0
+uvicorn: 0.54.0
+httpx: 0.28.1
+pillow: 13.0.0
+psutil: 7.2.2
+pytest: 9.2.0
