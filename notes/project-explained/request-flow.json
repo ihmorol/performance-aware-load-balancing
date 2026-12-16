@@ -1,0 +1,442 @@
+{
+  "name": "request-flow",
+  "title": "One request through the code",
+  "caption": "One request from start to end: the function in each machine that handles it, in call order, with the three ways it can fail before a reply.",
+  "page": "a4-landscape",
+  "writing": {
+    "forbid_dashes": true,
+    "max_title_words": 5,
+    "banned_words": [
+      "delve",
+      "moreover",
+      "furthermore",
+      "underscore",
+      "additionally",
+      "utilize",
+      "leverage",
+      "robust",
+      "seamless",
+      "pivotal",
+      "crucial",
+      "landscape",
+      "tapestry",
+      "testament",
+      "vibrant",
+      "showcase",
+      "foster",
+      "enhance",
+      "intricate",
+      "interplay",
+      "realm"
+    ]
+  },
+  "elements": [
+    {
+      "type": "box",
+      "id": "head",
+      "x": 46,
+      "y": 16,
+      "w": 1108,
+      "h": 80,
+      "tone": "peach",
+      "title": "One request, start to end",
+      "size": 12,
+      "lines": [
+        "headers from plb/protocol.py: X-Request-Id, X-Image-Id, X-Size-Class with the JPEG; the dispatcher adds X-Budget-Ms = D; the worker answers X-Processing-Ms",
+        "D = dispatcher timeout · C = worker queue size · K, T = warm-up count and probe wait · EWMA = moving average of processing time · one log row per request (plb/rows.py)"
+      ]
+    },
+    {
+      "type": "group",
+      "id": "gG",
+      "x": 46,
+      "y": 124,
+      "w": 280,
+      "h": 696,
+      "tab": "Generator VM"
+    },
+    {
+      "type": "group",
+      "id": "gD",
+      "x": 342,
+      "y": 124,
+      "w": 500,
+      "h": 696,
+      "tab": "Dispatcher VM"
+    },
+    {
+      "type": "group",
+      "id": "gW",
+      "x": 858,
+      "y": 124,
+      "w": 296,
+      "h": 696,
+      "tab": "Worker VM, w1 or w2"
+    },
+    {
+      "type": "box",
+      "id": "plan",
+      "x": 66,
+      "y": 148,
+      "w": 240,
+      "h": 72,
+      "tone": "gray",
+      "number": 1,
+      "title": "Plan the schedule",
+      "size": 12,
+      "lines": [
+        "schedule.py: build_schedule(seed)",
+        "images in memory: plb/images.py"
+      ]
+    },
+    {
+      "type": "box",
+      "id": "send",
+      "x": 66,
+      "y": 240,
+      "w": 240,
+      "h": 72,
+      "tone": "gray",
+      "number": 2,
+      "title": "Send on time",
+      "size": 12,
+      "lines": [
+        "loadgen.py: _send_one()",
+        "_wait_until(): never early"
+      ]
+    },
+    {
+      "type": "box",
+      "id": "open",
+      "x": 66,
+      "y": 346,
+      "w": 240,
+      "h": 72,
+      "tone": "gray",
+      "title": "Open loop",
+      "size": 12,
+      "lines": [
+        "one task per request",
+        "send_schedule(): gather()"
+      ]
+    },
+    {
+      "type": "box",
+      "id": "clock",
+      "x": 66,
+      "y": 590,
+      "w": 240,
+      "h": 72,
+      "tone": "gray",
+      "title": "One clock",
+      "size": 12,
+      "lines": [
+        "all response times measured here",
+        "other logs join by request id"
+      ]
+    },
+    {
+      "type": "box",
+      "id": "record",
+      "x": 66,
+      "y": 728,
+      "w": 240,
+      "h": 72,
+      "tone": "orange",
+      "number": 11,
+      "title": "Record the result",
+      "thick": true,
+      "size": 12,
+      "lines": [
+        "reply_outcome(), response time",
+        "row in generator.csv"
+      ]
+    },
+    {
+      "type": "box",
+      "id": "bg",
+      "x": 362,
+      "y": 148,
+      "w": 460,
+      "h": 72,
+      "tone": "gray",
+      "title": "Also running in the dispatcher",
+      "size": 12,
+      "lines": [
+        "warm_up(): K medium images to each worker before the load",
+        "probe_loop(): a small image to a worker idle T s (feedback only)"
+      ]
+    },
+    {
+      "type": "box",
+      "id": "recv",
+      "x": 362,
+      "y": 240,
+      "w": 460,
+      "h": 72,
+      "tone": "blue",
+      "number": 3,
+      "title": "Receive the request",
+      "size": 12,
+      "lines": [
+        "app.py: process_endpoint() reads the whole body into a Job",
+        "the first request starts the probe clock"
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "choose",
+      "x": 362,
+      "y": 332,
+      "w": 460,
+      "h": 100,
+      "tone": "blue",
+      "number": 4,
+      "title": "send() calls select(), rules.py",
+      "cells": [
+        {
+          "title": "rr",
+          "line": "_lower(0, 0)"
+        },
+        {
+          "title": "wrr",
+          "line": "_smooth_weighted"
+        },
+        {
+          "title": "lur",
+          "line": "_lower(counts)"
+        },
+        {
+          "title": "feedback",
+          "line": "_feedback_score"
+        }
+      ],
+      "cell_gap": 8
+    },
+    {
+      "type": "box",
+      "id": "fwd",
+      "x": 362,
+      "y": 452,
+      "w": 460,
+      "h": 72,
+      "tone": "blue",
+      "number": 5,
+      "title": "Forward to the worker",
+      "size": 12,
+      "lines": [
+        "forward(): unfinished += 1, add X-Budget-Ms = D",
+        "POST to the worker's /process, no retry"
+      ]
+    },
+    {
+      "type": "diamond",
+      "id": "wait",
+      "cx": 462,
+      "cy": 580,
+      "w": 200,
+      "h": 72,
+      "title": "Reply within D?",
+      "lines": [
+        "asyncio.wait_for"
+      ]
+    },
+    {
+      "type": "box",
+      "id": "timeout",
+      "x": 586,
+      "y": 544,
+      "w": 236,
+      "h": 72,
+      "tone": "red",
+      "title": "Timeout",
+      "size": 12,
+      "lines": [
+        "504, no retry",
+        "still logged in step 10"
+      ]
+    },
+    {
+      "type": "box",
+      "id": "reply",
+      "x": 362,
+      "y": 636,
+      "w": 460,
+      "h": 72,
+      "tone": "green",
+      "number": 9,
+      "title": "Reply arrives",
+      "size": 12,
+      "lines": [
+        "finally: unfinished −= 1; 503 rejected, 504 expired, else error",
+        "on 200: update_estimate(), the EWMA of X-Processing-Ms"
+      ]
+    },
+    {
+      "type": "box",
+      "id": "log",
+      "x": 362,
+      "y": 728,
+      "w": 460,
+      "h": 72,
+      "tone": "purple",
+      "number": 10,
+      "title": "Log and answer",
+      "size": 12,
+      "lines": [
+        "one row of 19 columns, with what select() saw and its time in ns",
+        "_reply(): X-Outcome and X-Chosen-Worker back"
+      ]
+    },
+    {
+      "type": "box",
+      "id": "ends",
+      "x": 878,
+      "y": 240,
+      "w": 256,
+      "h": 72,
+      "tone": "gray",
+      "title": "Other endpoints",
+      "size": 12,
+      "lines": [
+        "/health: no image work",
+        "/admin/flush: write the log"
+      ]
+    },
+    {
+      "type": "box",
+      "id": "setup",
+      "x": 878,
+      "y": 346,
+      "w": 256,
+      "h": 72,
+      "tone": "gray",
+      "title": "Set up once",
+      "size": 12,
+      "lines": [
+        "lifespan(): a queue of C",
+        "one _consume() task"
+      ]
+    },
+    {
+      "type": "box",
+      "id": "acc",
+      "x": 878,
+      "y": 452,
+      "w": 256,
+      "h": 72,
+      "tone": "blue",
+      "number": 6,
+      "title": "Accept or reject",
+      "size": 12,
+      "lines": [
+        "app.py: process_endpoint()",
+        "put_nowait(); full: 503 rejected"
+      ]
+    },
+    {
+      "type": "box",
+      "id": "queue",
+      "x": 878,
+      "y": 544,
+      "w": 256,
+      "h": 72,
+      "tone": "blue",
+      "number": 7,
+      "title": "Wait in the queue",
+      "size": 12,
+      "lines": [
+        "_consume(): one at a time",
+        "waited past budget: 504 expired"
+      ]
+    },
+    {
+      "type": "box",
+      "id": "resize",
+      "x": 878,
+      "y": 636,
+      "w": 256,
+      "h": 72,
+      "tone": "blue",
+      "number": 8,
+      "title": "Resize the image",
+      "size": 12,
+      "lines": [
+        "imaging.py: process_jpeg()",
+        "half size, JPEG 80, _timed()"
+      ]
+    },
+    {
+      "type": "arrow",
+      "from": "plan.bottom",
+      "to": "send.top"
+    },
+    {
+      "type": "arrow",
+      "from": "send.right",
+      "to": "recv.left"
+    },
+    {
+      "type": "arrow",
+      "from": "recv.bottom",
+      "to": "choose.top"
+    },
+    {
+      "type": "arrow",
+      "from": "choose.bottom",
+      "to": "fwd.top"
+    },
+    {
+      "type": "arrow",
+      "from": "fwd.right",
+      "to": "acc.left"
+    },
+    {
+      "type": "arrow",
+      "from": "fwd.bottom@0.2174",
+      "to": "wait.top"
+    },
+    {
+      "type": "arrow",
+      "from": "wait.right",
+      "to": "timeout.left",
+      "label": "NO"
+    },
+    {
+      "type": "arrow",
+      "from": "wait.bottom",
+      "to": "reply.top@0.2174",
+      "label": "YES",
+      "label_at": [
+        470,
+        630
+      ],
+      "label_anchor": "start"
+    },
+    {
+      "type": "arrow",
+      "from": "acc.bottom",
+      "to": "queue.top"
+    },
+    {
+      "type": "arrow",
+      "from": "queue.bottom",
+      "to": "resize.top"
+    },
+    {
+      "type": "arrow",
+      "from": "resize.left",
+      "to": "reply.right"
+    },
+    {
+      "type": "arrow",
+      "from": "reply.bottom",
+      "to": "log.top"
+    },
+    {
+      "type": "arrow",
+      "from": "log.left",
+      "to": "record.right"
+    }
+  ]
+}

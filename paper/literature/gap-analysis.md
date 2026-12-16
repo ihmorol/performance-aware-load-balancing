@@ -1,5 +1,7 @@
 # Literature review base and gap analysis
 
+Note, 2026-12-16: the reading list is now 16 papers (`../references.md`, "The reading list"). Of the papers below, Horus, Tahir et al., Faridah and Suranegara, Lohumi et al., and Ugedal and Kumar were dropped; their files are in `dropped/`. This file stays as the record of the 19 Nov search.
+
 Prepared 2026-11-19 for the term paper. This file lists the papers we found, groups them by what they tell us, and states the gaps our planned experiment can address. Nothing here is a result of our own system, because nothing is built yet. Every gap is "not found within our search", not "does not exist".
 
 Per-paper summaries are in `summaries/`, PDFs in `papers/`, and the raw search notes in `research_notes/Load balancing literature review/`.
@@ -68,7 +70,7 @@ ServiceRouter (paper 2) picks the better of two on outstanding requests, and use
 
 ### What empirical comparisons show and how they are done
 
-Dynamic rules beat static ones mainly when servers differ and load is high (papers 11, 12). On equal servers, least connections was not always better than simpler rules (paper 10). Reporting is weak: papers 10 and 12 report means only, paper 11 shows p90 and says p95 and p99 were similar, L3 repeats each experiment twice, and paper 10 states no repetitions for its load tests. 51% of the 63 studies reviewed by Devi et al. used CloudSim (paper 14).
+Dynamic rules beat static ones mainly when servers differ and load is high (papers 11, 12). On equal servers, least connections was not always better than simpler rules (paper 10). Reporting is weak: papers 10 and 12 report means only, paper 11 shows p90 and says p95 and p99 were similar, L3 repeats its main benchmarks three times and its parameter studies twice, and paper 10 states no repetitions for its load tests. 51% of the 63 studies reviewed by Devi et al. used CloudSim (paper 14).
 
 ### Methodology rules we should follow
 

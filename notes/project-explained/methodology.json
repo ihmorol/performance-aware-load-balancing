@@ -1,0 +1,524 @@
+{
+  "name": "methodology",
+  "title": "Methodology: four load balancing rules compared on cloud VMs",
+  "caption": "Method of the four-rule comparison: design from the literature, build and test the code, pilot and freeze on four cloud VMs, run five shuffled rounds of 36 runs, then judge H1 to H3 by non-overlapping five-run ranges. Each step names the code that does it. Design, build and tests are done; nothing has run on the cloud yet.",
+  "page": "a4-portrait",
+  "writing": {
+    "forbid_dashes": true,
+    "max_title_words": 5,
+    "banned_words": [
+      "delve",
+      "moreover",
+      "furthermore",
+      "underscore",
+      "additionally",
+      "utilize",
+      "leverage",
+      "robust",
+      "seamless",
+      "pivotal",
+      "crucial",
+      "landscape",
+      "tapestry",
+      "testament",
+      "vibrant",
+      "showcase",
+      "foster",
+      "enhance",
+      "intricate",
+      "interplay",
+      "realm"
+    ]
+  },
+  "elements": [
+    {
+      "type": "group",
+      "id": "g1",
+      "x": 46,
+      "y": 24,
+      "w": 756,
+      "h": 114,
+      "tab": "1 · Design (done)"
+    },
+    {
+      "type": "group",
+      "id": "g2",
+      "x": 46,
+      "y": 174,
+      "w": 756,
+      "h": 230,
+      "tab": "2 · Build (done)"
+    },
+    {
+      "type": "group",
+      "id": "g3",
+      "x": 46,
+      "y": 440,
+      "w": 756,
+      "h": 224,
+      "tab": "3 · Cloud pilot"
+    },
+    {
+      "type": "group",
+      "id": "g4",
+      "x": 46,
+      "y": 700,
+      "w": 756,
+      "h": 230,
+      "tab": "4 · Main runs"
+    },
+    {
+      "type": "group",
+      "id": "g5",
+      "x": 46,
+      "y": 966,
+      "w": 756,
+      "h": 210,
+      "tab": "5 · Analysis"
+    },
+    {
+      "type": "row",
+      "y": 46,
+      "h": 72,
+      "x0": 66,
+      "x1": 782,
+      "gap": 24,
+      "items": [
+        {
+          "type": "box",
+          "id": "lit",
+          "tone": "peach",
+          "number": 1,
+          "title": "Literature review",
+          "size": 12,
+          "lines": [
+            "16 published papers",
+            "our rule is shortest expected delay (SED)"
+          ]
+        },
+        {
+          "type": "box",
+          "id": "design",
+          "tone": "peach",
+          "number": 2,
+          "title": "Experiment design",
+          "size": 12,
+          "lines": [
+            "uniform, mixed, slowed worker × 4 rules × 3 rates",
+            "36 conditions; H1 to H3 written before any run"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "rules",
+      "x": 66,
+      "y": 196,
+      "w": 716,
+      "h": 92,
+      "tone": "blue",
+      "number": 3,
+      "title": "Four rules, dispatcher/rules.py",
+      "cells": [
+        {
+          "title": "Round-robin",
+          "line": "takes turns"
+        },
+        {
+          "title": "Weighted round-robin",
+          "line": "fixed shares, measured"
+        },
+        {
+          "title": "Least unfinished",
+          "line": "fewer unfinished requests"
+        },
+        {
+          "title": "Feedback (SED)",
+          "line": "(unfinished + 1) × mean time"
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "y": 312,
+      "h": 72,
+      "x0": 66,
+      "x1": 782,
+      "gap": 24,
+      "items": [
+        {
+          "type": "box",
+          "id": "gen",
+          "tone": "gray",
+          "number": 4,
+          "title": "Load generator",
+          "size": 12,
+          "lines": [
+            "loadgen.py, schedule.py",
+            "same seeded schedule, open loop"
+          ]
+        },
+        {
+          "type": "box",
+          "id": "disp",
+          "tone": "blue",
+          "number": 5,
+          "title": "Dispatcher",
+          "size": 12,
+          "lines": [
+            "dispatcher/app.py, one path",
+            "counts, mean time, probes, no retry"
+          ]
+        },
+        {
+          "type": "box",
+          "id": "work",
+          "tone": "blue",
+          "number": 6,
+          "title": "Two workers",
+          "size": 12,
+          "lines": [
+            "worker/app.py, imaging.py",
+            "queue, 503 when full, timed work"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "y": 462,
+      "h": 72,
+      "x0": 66,
+      "x1": 782,
+      "gap": 24,
+      "items": [
+        {
+          "type": "box",
+          "id": "tests",
+          "tone": "cyan",
+          "number": 7,
+          "title": "Software tests",
+          "size": 12,
+          "lines": [
+            "193 tests pass in tests/ (done)",
+            "plus a laptop demo run"
+          ]
+        },
+        {
+          "type": "box",
+          "id": "vms",
+          "tone": "peach",
+          "number": 8,
+          "title": "Cloud VMs",
+          "size": 12,
+          "lines": [
+            "4 VMs, one zone, 1 vCPU each",
+            "ssh_backend.py checks CPU, commit"
+          ]
+        },
+        {
+          "type": "box",
+          "id": "pilot",
+          "tone": "green",
+          "number": 9,
+          "title": "Pilot measurements",
+          "size": 12,
+          "lines": [
+            "pilot.py: sizes, timeouts, warm-up",
+            "weights, capacity, three rates"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "y": 558,
+      "h": 72,
+      "x0": 66,
+      "x1": 782,
+      "gap": 24,
+      "items": [
+        {
+          "type": "box",
+          "id": "freeze",
+          "tone": "cyan",
+          "number": 10,
+          "title": "Freeze the config",
+          "size": 12,
+          "lines": [
+            "plb/config.py, stage main, values from the pilot",
+            "refuses unset values and uncommitted code"
+          ]
+        },
+        {
+          "type": "diamond",
+          "id": "dry",
+          "w": 222,
+          "h": 72,
+          "title": "Dry run passes?",
+          "lines": [
+            "36 runs once"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "y": 722,
+      "h": 92,
+      "x0": 66,
+      "x1": 782,
+      "gap": 24,
+      "items": [
+        {
+          "type": "box",
+          "id": "shuffle",
+          "tone": "blue",
+          "number": 11,
+          "title": "Shuffle the round",
+          "w": 200,
+          "h": 76,
+          "size": 12,
+          "lines": [
+            "orchestrate.py",
+            "new seeded order of 36"
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "run",
+          "tone": "blue",
+          "number": 12,
+          "title": "Each run, orchestrate.py",
+          "cell_arrows": true,
+          "cells": [
+            {
+              "title": "Quota",
+              "line": "scenario 3 only"
+            },
+            {
+              "title": "Restart",
+              "line": "then warm-up"
+            },
+            {
+              "title": "Send load",
+              "line": "open loop"
+            },
+            {
+              "title": "Collect",
+              "line": "logs, counters"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "diamond",
+      "id": "rounds",
+      "cx": 166,
+      "cy": 874,
+      "w": 200,
+      "h": 72,
+      "title": "5 rounds done?",
+      "lines": [
+        "180 runs"
+      ]
+    },
+    {
+      "type": "box",
+      "id": "failed",
+      "x": 340,
+      "y": 838,
+      "w": 442,
+      "h": 72,
+      "tone": "red",
+      "title": "Failed run",
+      "size": 12,
+      "lines": [
+        "retried once at the end of the round",
+        "both attempts stay in the ledger"
+      ]
+    },
+    {
+      "type": "row",
+      "y": 988,
+      "h": 72,
+      "x0": 66,
+      "x1": 782,
+      "gap": 24,
+      "items": [
+        {
+          "type": "box",
+          "id": "perrun",
+          "tone": "purple",
+          "number": 13,
+          "title": "Numbers per run",
+          "size": 12,
+          "lines": [
+            "plb/summary.py: p95, mean, p95 per size",
+            "throughput, failures, CPU, choice time, probes"
+          ]
+        },
+        {
+          "type": "box",
+          "id": "percond",
+          "tone": "purple",
+          "number": 14,
+          "title": "Compare the rules",
+          "size": 12,
+          "lines": [
+            "experiments/analysis: median, min, max of 5 runs",
+            "clear only if the ranges don't overlap"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "y": 1084,
+      "h": 72,
+      "x0": 66,
+      "x1": 782,
+      "gap": 24,
+      "items": [
+        {
+          "type": "box",
+          "id": "verdict",
+          "tone": "gray",
+          "number": 15,
+          "title": "H1 to H3 verdicts",
+          "size": 12,
+          "lines": [
+            "held, not held or unclear",
+            "by rules fixed before any run"
+          ]
+        },
+        {
+          "type": "box",
+          "id": "report",
+          "tone": "orange",
+          "number": 16,
+          "title": "Report and paper",
+          "thick": true,
+          "size": 12,
+          "lines": [
+            "tables, plots, overhead, report.md",
+            "then the 10 to 15 page paper"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "arrow",
+      "from": "design.bottom",
+      "to": "rules.top@0.7584"
+    },
+    {
+      "type": "arrow",
+      "from": "rules.bottom@0.5",
+      "to": "disp.top",
+      "label": "select()",
+      "label_side": "right"
+    },
+    {
+      "type": "arrow",
+      "from": "work.bottom",
+      "to": "tests.top@0.88",
+      "via_y": 422,
+      "label": "all parts built",
+      "label_at": "middle"
+    },
+    {
+      "type": "arrow",
+      "from": "pilot.bottom",
+      "to": "freeze.top",
+      "via_y": 546
+    },
+    {
+      "type": "arrow",
+      "from": "dry.bottom",
+      "to": "freeze.bottom",
+      "label": "NO: fix and freeze again",
+      "label_at": "middle"
+    },
+    {
+      "type": "arrow",
+      "from": "dry.right",
+      "to": "shuffle.top@0.9",
+      "via": [
+        [
+          792,
+          594
+        ],
+        [
+          792,
+          682
+        ],
+        [
+          246,
+          682
+        ]
+      ],
+      "label": "YES",
+      "label_at": [
+        700,
+        676
+      ],
+      "label_anchor": "start"
+    },
+    {
+      "type": "arrow",
+      "from": "run.bottom@0.05",
+      "to": "rounds.right",
+      "label": "round done",
+      "label_at": [
+        308,
+        832
+      ],
+      "label_anchor": "end"
+    },
+    {
+      "type": "arrow",
+      "from": "rounds.top",
+      "to": "shuffle.bottom",
+      "style": "loop",
+      "label": "NO: next round",
+      "label_side": "right"
+    },
+    {
+      "type": "arrow",
+      "from": "run.bottom@0.6",
+      "to": "failed.top@0.5543",
+      "style": "dashed",
+      "label": "if a run fails",
+      "label_side": "right"
+    },
+    {
+      "type": "arrow",
+      "from": "failed.top@0.95",
+      "to": "run.bottom@0.9553",
+      "style": "dashed",
+      "label": "retry at round end",
+      "label_side": "left"
+    },
+    {
+      "type": "arrow",
+      "from": "rounds.bottom",
+      "to": "perrun.top@0.68",
+      "via_y": 948,
+      "label": "YES",
+      "label_at": [
+        156,
+        946
+      ],
+      "label_anchor": "end"
+    },
+    {
+      "type": "arrow",
+      "from": "percond.bottom",
+      "to": "verdict.top",
+      "via_y": 1072
+    }
+  ]
+}
