@@ -54,11 +54,10 @@ graph LR
 
 ## Manual steps after wave 4 (not issues)
 
-These run on the four cloud VMs from `implementation/cloud-deployment.md`, not on the teammate's PC, which will not be used. An agent can't do them, because they need a cloud account and a payment card or student verification.
+These run on the team PC testbed from `implementation/setup/pc.md`, which replaced the cloud VMs of `implementation/cloud-deployment.md` on 2026-12-16 (see `notes/decisions.md`). The pilot steps run from `plb-gen` inside `tmux`. The team makes the choices the spec leaves to it, such as the mixed proportion, the three rates, and C.
 
-- [ ] Check the payment cards with the bank. Google Cloud needs one; if none works, use Azure for Students.
-- [ ] Sign up, record the sign-up date in `notes/decisions.md`, check the CPU and address quota, and create the four VMs.
-- [ ] Hardware check for #6: set up the VMs from `implementation/setup/README.md`, run one `orchestrate run --backend ssh` per scenario from the generator VM, and confirm the scenario 3 run shows a rising nr_throttled.
+- [x] Build the testbed on the team PC from `implementation/setup/pc.md` (done 2026-12-16).
+- [x] Hardware check for #6: one `orchestrate run --backend ssh` per scenario from `plb-gen`; the scenario 3 run showed a rising nr_throttled (done 2026-12-16, after the sampler fix in #29).
 - [ ] Run the pilot steps from #7 in the order of the spec's "Pilot and calibration" table and record each value with its method in `notes/decisions.md`.
 - [ ] Fill the config, set its stage to `main`, commit it, and record the commit id.
 - [ ] Run `experiments.pilot dry-run --backend ssh` and fix anything until it prints PASS.

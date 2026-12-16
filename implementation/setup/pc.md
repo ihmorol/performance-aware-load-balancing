@@ -4,7 +4,7 @@ Written 2026-12-16. The plan is option 1 of `notes/free-compute-options.md`: one
 
 The testbed is isolated. The containers talk only to each other, on the VM's private bridge, and nothing in them can reach the internet during a run. Downloads happen once, during setup, through a proxy on Windows that `setup/pc-proxy.py` carries into the VM over ssh; `pc-lxd.sh` removes every trace of it at the end and checks that no container gets out. The code comes in as a git bundle of the Windows checkout, so no container needs GitHub.
 
-Steps 1 to 6 ran on 2026-12-16, and the smoke test in step 7 passed for all three scenarios. The pilot has not run. The numbers under "This PC" were read on 2026-12-16.
+Steps 1 to 6 ran on 2026-12-16, and the smoke test in step 7 passed for all three scenarios. The version record is in `versions-plb-*.txt`. The pilot has not run. The numbers under "This PC" were read on 2026-12-16.
 
 ## This PC
 
@@ -40,7 +40,7 @@ Three things have to be dealt with first, or a run can be lost:
 The owner records this in `notes/decisions.md` before the pilot, as a row that replaces the 2026-11-23 move to cloud VMs. The values the pilot sets are valid only on this setup, so the main runs have to stay here too.
 
 - The four machines are LXD system containers in one Multipass VM (4 vCPUs, 3 GB RAM) on one Windows 11 PC, each pinned to one vCPU. They aren't separate VMs, and they share the VM's 3 GB in place of the frozen 1 GB and 2 GB.
-- Both workers have the same CPU model by construction. The version record shows 4 vCPUs for each worker, because `lscpu` inside a container sees the whole VM even though each container is pinned to one vCPU. It should be read with that in mind.
+- Both workers have the same CPU model by construction. Each container is pinned to one vCPU, and the version record (`versions-plb-*.txt`) shows 1, while each run's metadata shows 4 for each worker, because `lscpu` in the pre-flight check sees the whole VM. Whichever figure the paper uses, it should name where it comes from.
 - The version record writes "unknown" for provider, machine type, and zone, since neither metadata service answers here.
 - The test network is closed: during runs the containers reach only each other, so no outside traffic or package update can land in a run.
 - Windows and other programs share the CPU with the VM. That goes in the limitations section next to the shared public cloud line it replaces.

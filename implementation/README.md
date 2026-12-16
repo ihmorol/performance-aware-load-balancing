@@ -1,6 +1,6 @@
 # Implementation workspace
 
-The planned system: one dispatcher VM and two worker VMs with 1 vCPU each, all Ubuntu Server, plus a fourth VM for the load generator and orchestrator. The proposal put three VMs on a teammate's PC; since 2026-11-23 they run on a cloud provider instead (Google Cloud first, Azure for Students as the fallback). See [cloud-deployment.md](cloud-deployment.md) and issue #19. Workers process image resize and recompression jobs. The dispatcher picks a worker by one of four rules: round-robin, weighted round-robin, least unfinished requests (least connections counted in requests), or recent processing time feedback.
+The system: a dispatcher and two workers with 1 vCPU each, plus a fourth machine for the load generator and orchestrator, all Ubuntu 24.04. The proposal put three VMs on a teammate's PC; on 2026-11-23 the plan moved them to a cloud provider ([cloud-deployment.md](cloud-deployment.md), issue #19). That sign-up did not work out, so since 2026-12-16 the four machines are LXD containers in one Multipass VM on the team PC. See [setup/pc.md](setup/pc.md). Workers process image resize and recompression jobs. The dispatcher picks a worker by one of four rules: round-robin, weighted round-robin, least unfinished requests (least connections counted in requests), or recent processing time feedback.
 
 The build follows [spec.md](spec.md) and the order in [ORCHESTRATION.md](ORCHESTRATION.md).
 
@@ -10,8 +10,8 @@ The build follows [spec.md](spec.md) and the order in [ORCHESTRATION.md](ORCHEST
 - `worker/`: the image processing service. Built.
 - `dispatcher/`: routing rules and the forwarding path. Built.
 - `experiments/`: the load generator, the sampler, the version record, and the orchestrator with its local and SSH backends, and the pilot tools are built. The per-run summary lives in `plb.summary`.
-- `setup/`: the cloud VM setup guide, systemd units, the sudo rule, and the provision and deploy scripts. Not yet run on real VMs.
-- `config/dev.toml`: development values for localhost. `config/cloud.toml` has the same values with the four cloud VMs' addresses, the `[ssh]` section, and a development quota for the scenario 3 smoke test. Neither holds pilot results.
+- `setup/`: the VM setup guide, the team PC testbed (`pc.md`, `pc-lxd.sh`, `pc-proxy.py`), systemd units, the sudo rule, the provision and deploy scripts, and the version record of the four containers (`versions-plb-*.txt`). Run on the team PC on 2026-12-16.
+- `config/dev.toml`: development values for localhost. `config/cloud.toml` has the same values with the four machines' addresses, the `[ssh]` section, and a development quota for the scenario 3 smoke test. Neither holds pilot results.
 - `tests/`: the test suite.
 - The code explained in plain words, with one real request traced through the logs: `notes/project-explained/3-code.md` at the repository root.
 

@@ -16,7 +16,7 @@ The grilling session on 2026-11-19 settled the method for most items (see `decis
 - [x] Latency reporting: p95 by nearest rank, measured on the generator's clock. The comparisons and H1 to H3 use p95 over all measured requests, with every failure counted as slower than any success; p95 over successful requests is reported next to it (see decisions.md, 2026-12-12)
 - [x] Throughput: successful replies in the measured window divided by its length, next to the offered rate (see decisions.md)
 - [ ] Resource monitoring. Method: psutil sampler every 1 second on each VM and the host, dispatcher process CPU time, cpu.stat before and after every run. Open: the bottleneck threshold
-- [ ] CPU steal limit for flagging a run (`monitoring.steal_flag_percent`, added 2026-12-12). Method: from the steal the pilot's runs show on the cloud VMs, before the freeze. Open: the value; the 5.0 in the dev configs is a placeholder
+- [ ] CPU steal limit for flagging a run (`monitoring.steal_flag_percent`, added 2026-12-12). Method: from the steal the pilot's runs show on the testbed VM, before the freeze. On the team PC steal may stay near zero even when Windows takes CPU (see `implementation/setup/pc.md`). Open: the value; the 5.0 in the dev configs is a placeholder
 - [x] Reset: restart the worker and dispatcher services before every run (see decisions.md and the spec's "VM setup")
 - [x] Analysis: median with min and max over five runs; "clear" means non-overlapping ranges (see decisions.md)
 - [ ] Image size classes. Method: three classes with clearly separated median processing times. Open: class boundaries and the mixed proportion (needed for p95 per size class)
@@ -25,11 +25,11 @@ The grilling session on 2026-11-19 settled the method for most items (see `decis
 
 ## Cloud VMs (added 2026-11-23, issue #19)
 
-These are not pilot parameters, but the runs can't start until they are answered. Details are in `implementation/cloud-deployment.md`.
+Closed on 2026-12-16 except the last item: the runs moved to the team PC (see `decisions.md`, 2026-12-16), so the card, quota, machine type, sign-up date, and cost questions no longer apply.
 
-- [ ] Payment card. Google Cloud's trial needs one. Open: whether a member's card is accepted. If none is, the provider becomes Azure for Students
-- [ ] Quota. Open: the trial's CPU and in-use address quota in the chosen region (Google does not publish it), or the real vCPU limit on Azure for Students
-- [ ] Machine type and zone. Plan: t2d-standard-1 in a us-central1 zone. Open: whether it is offered there for this account
-- [ ] Sign-up date. Open: the date the 90-day trial clock starts, recorded in `decisions.md`
-- [ ] Cost. Open: the real total, which depends on the run length the pilot sets
+- [x] (No longer applies.) Payment card. Google Cloud's trial needs one. Open: whether a member's card is accepted. If none is, the provider becomes Azure for Students
+- [x] (No longer applies.) Quota. Open: the trial's CPU and in-use address quota in the chosen region (Google does not publish it), or the real vCPU limit on Azure for Students
+- [x] (No longer applies.) Machine type and zone. Plan: t2d-standard-1 in a us-central1 zone. Open: whether it is offered there for this account
+- [x] (No longer applies.) Sign-up date. Open: the date the 90-day trial clock starts, recorded in `decisions.md`
+- [x] (No longer applies.) Cost. Open: the real total, which depends on the run length the pilot sets
 - [ ] Thrown-out runs. The ledger can mark a run thrown out, but nothing says who decides it or on what grounds. Open: the owner states the rule before the main runs, so no run is thrown out after its result is seen
