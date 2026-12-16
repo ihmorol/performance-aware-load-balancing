@@ -164,9 +164,12 @@ def test_a_service_sampler_runs_on_its_vm_and_its_csv_is_copied_when_it_stops(tm
         # matching the shell that runs pkill, whose command line holds the pattern too.
         W1 + ["pkill -u plb -f '[e]xperiments[.]sampler --out [^ ]*/sampler-w1-' || true"],
         # The run id in the file name keeps an old sampler from writing into this run's file.
-        W1 + ["cd plb/implementation && nohup .venv/bin/python -m experiments.sampler"
+        # The braces put only the sampler in the background. Without them "cd && nohup ... &"
+        # backgrounds a subshell that holds ssh's output open, so ssh never returns, and $!
+        # is that subshell, so the kill below would miss the sampler.
+        W1 + ["cd plb/implementation && { nohup .venv/bin/python -m experiments.sampler"
               " --out /home/plb/plb-run/sampler-w1-r1-s2-rr-1-a1.csv --interval 1.0"
-              " --pid $(systemctl show -p MainPID --value plb-worker.service) > /dev/null 2>&1 & echo $!"],
+              " --pid $(systemctl show -p MainPID --value plb-worker.service) > /dev/null 2>&1 & echo $!; }"],
         W1 + ["kill 4321"],
         SCP + ["plb@10.128.0.21:/home/plb/plb-run/sampler-w1-r1-s2-rr-1-a1.csv", str(path)],
     ]

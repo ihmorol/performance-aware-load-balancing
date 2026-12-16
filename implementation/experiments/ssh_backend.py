@@ -133,9 +133,11 @@ class SshBackend(Backend):
         # The run folder is named by run id. With it in the file name, an old sampler
         # can't write into this run's file.
         remote = f"{self.home}/{RUN_DIR}/sampler-{name}-{Path(path).parent.name}.csv"
-        pid = self._ssh(name, f"cd plb/implementation && nohup .venv/bin/python -m experiments.sampler"
+        # The braces put only the sampler in the background. "cd && nohup ... &" would background a
+        # subshell that keeps ssh's output open, so ssh would not return, and $! would be that subshell.
+        pid = self._ssh(name, f"cd plb/implementation && {{ nohup .venv/bin/python -m experiments.sampler"
                               f" --out {remote} --interval {interval}"
-                              f" --pid $(systemctl show -p MainPID --value {UNITS[name]}) > /dev/null 2>&1 & echo $!")
+                              f" --pid $(systemctl show -p MainPID --value {UNITS[name]}) > /dev/null 2>&1 & echo $!; }}")
         self.samplers[name] = (pid.strip(), remote, Path(path))
 
     def stop_sampler(self, name):
