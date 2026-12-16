@@ -67,6 +67,8 @@ class RunConfig:
     dropped_window_s: float | None = None
     # Largest allowed relative miss of the planned rate, such as 0.05.
     achieved_rate_tolerance: float | None = None
+    # A run whose largest send lag in the measured window is above this is flagged.
+    max_send_lag_ms: float | None = None
 
 
 @dataclass(frozen=True)
@@ -124,6 +126,8 @@ class MonitoringConfig:
     sampler_interval_s: float | None = None
     # CPU percent the generator host and dispatcher must stay below.
     bottleneck_cpu_percent: float | None = None
+    # A run is flagged when any machine's mean CPU steal percent is above this.
+    steal_flag_percent: float | None = None
 
 
 @dataclass(frozen=True)
@@ -159,8 +163,12 @@ class Config:
     ssh: SshConfig = SshConfig()
 
 
-def load_config(path: str | Path) -> Config:
-    """Read a config file and check it against the schema and its stage."""
+def load_config(path: str | Path, check_git: bool = True) -> Config:
+    """Read a config file and check it against the schema and its stage.
+
+    check_git=False skips the main stage's git checks. The analysis uses it: it
+    needs a frozen config's values and hash, not a clean tree where it runs.
+    """
     path = Path(path)
     try:
         # utf-8-sig also reads a file that starts with a BOM, which Windows
@@ -175,12 +183,19 @@ def load_config(path: str | Path) -> Config:
 
     sections = _build(Config, raw, prefix="", skip={"stage"})
     config = Config(stage=stage, **sections)
+    # The generator timeout is D plus a margin; at D or below, the generator gives
+    # up on requests the dispatcher would still answer.
+    generator_ms, dispatcher_ms = config.generator.timeout_ms, config.dispatcher.timeout_ms
+    if None not in (generator_ms, dispatcher_ms) and generator_ms <= dispatcher_ms:
+        raise ConfigError(f"{path}: generator.timeout_ms must be larger than dispatcher.timeout_ms "
+                          f"(D plus a margin), got {generator_ms} and {dispatcher_ms}")
 
     if stage == "main":
         unset = _unset_keys(config)
         if unset:
             raise ConfigError(f"{path}: main stage needs every value set; unset: {', '.join(unset)}")
-        _require_clean_git(path)
+        if check_git:
+            _require_clean_git(path)
     return config
 
 
@@ -206,9 +221,10 @@ def _require_clean_git(config_path: Path) -> None:
         raise ConfigError(f"main stage needs a clean git working tree; uncommitted changes:\n{status}")
     # Tracked code can import an untracked module, and then the recorded commit
     # can't rebuild the run. Other untracked files, such as run outputs in
-    # results/ or a version record on a VM, are allowed.
+    # results/ or a version record on a VM, are allowed. results/ is left out
+    # because the pilot's send-accuracy step writes config copies there.
     untracked = _git(directory, "ls-files", "--others", "--exclude-standard", "--full-name",
-                     "--", ":(top)*.py", ":(top)*.toml")
+                     "--", ":(top)*.py", ":(top)*.toml", ":(top,exclude)results/")
     if untracked.strip():
         raise ConfigError(f"main stage needs every .py and .toml file committed; untracked:\n{untracked}")
 

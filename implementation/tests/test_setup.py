@@ -21,6 +21,14 @@ def test_a_unit_file_has_no_cpu_quota_and_runs_one_service_process_from_the_venv
     assert "Type=simple" in text
 
 
+def test_the_worker_unit_turns_on_the_cpu_controller_at_the_default_weight():
+    # Without it, a worker that never had a quota has no cpu.max and no throttling counters.
+    lines = (SETUP / "plb-worker.service").read_text(encoding="utf-8").splitlines()
+
+    assert "CPUAccounting=yes" in lines
+    assert "CPUWeight=100" in lines
+
+
 def sudoers_commands():
     text = (SETUP / "plb-sudoers").read_text(encoding="utf-8").replace("\\\n", " ")
     rules = [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
@@ -61,3 +69,5 @@ def test_the_cloud_config_loads_and_points_at_the_four_vms():
     assert config.addresses.dispatcher == "http://10.128.0.20:8100"
     assert config.addresses.workers == ("http://10.128.0.21:8101", "http://10.128.0.22:8102")
     assert (config.ssh.user, config.ssh.key_path) == ("plb", "~/.ssh/plb")
+    # The scenario 3 smoke test on the VMs needs a quota to apply.
+    assert None not in (config.quota.cpu_percent, config.quota.period_ms)

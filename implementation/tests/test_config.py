@@ -66,6 +66,14 @@ def test_main_stage_with_uncommitted_changes_raises(tmp_path):
         load_config(path)
 
 
+def test_the_analysis_can_read_a_main_stage_config_in_a_dirty_tree(tmp_path):
+    # It needs the frozen values and hash, not a clean tree on the analysis laptop.
+    path = committed_repo(tmp_path, full_main_config_text())
+    (tmp_path / "code.py").write_text("x = 2\n", encoding="utf-8")
+
+    assert load_config(path, check_git=False).stage == "main"
+
+
 def test_a_config_saved_with_a_utf8_bom_loads(tmp_path):
     # Windows PowerShell 5.1 writes a BOM with Set-Content -Encoding utf8.
     path = committed_repo(tmp_path, "")
@@ -91,6 +99,37 @@ def test_main_stage_refuses_untracked_code_but_allows_untracked_run_outputs(tmp_
     (tmp_path / "experiments").mkdir()
     (tmp_path / "experiments" / "pilot.py").write_text("x = 1\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="experiments/pilot.py"):
+        load_config(path)
+
+
+def test_main_stage_allows_the_config_copies_the_pilot_writes_under_results_but_not_elsewhere(tmp_path):
+    # The send-accuracy step writes config-spin-wait-*.toml into its results folder.
+    git(tmp_path, "init", "-q")
+    (tmp_path / "implementation" / "config").mkdir(parents=True)
+    path = tmp_path / "implementation" / "config" / "main.toml"
+    path.write_text(full_main_config_text(), encoding="utf-8")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-q", "-m", "init")
+    copies = tmp_path / "results" / "pilot" / "send-accuracy-20261212-120000"
+    copies.mkdir(parents=True)
+    (copies / "config-spin-wait-true.toml").write_text(full_main_config_text(), encoding="utf-8")
+
+    load_config(path)
+
+    (tmp_path / "implementation" / "config" / "other.toml").write_text("x = 1\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="implementation/config/other.toml"):
+        load_config(path)
+
+
+@pytest.mark.parametrize("generator_ms", [10000, 9000])
+def test_a_generator_timeout_not_above_the_dispatcher_timeout_is_refused(tmp_path, generator_ms):
+    # dev.toml has D = 10000 ms. The generator must wait longer than D, or it times out requests
+    # the dispatcher would still answer.
+    path = tmp_path / "pilot.toml"
+    path.write_text(DEV_CONFIG.read_text(encoding="utf-8").replace("timeout_ms = 12000", f"timeout_ms = {generator_ms}"),
+                    encoding="utf-8")
+
+    with pytest.raises(ConfigError, match="generator.timeout_ms must be larger than dispatcher.timeout_ms"):
         load_config(path)
 
 

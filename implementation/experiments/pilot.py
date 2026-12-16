@@ -31,8 +31,9 @@ import httpx
 from dispatcher.rules import update_estimate
 from experiments.backend import UNSUPPORTED
 from experiments.backends import BACKENDS, make_backend
-from experiments.orchestrate import (IMPLEMENTATION, SCENARIO_FOLDERS, Condition, ledger_condition, make_run_id,
-                                     read_ledger, round_order, run_condition, run_loadgen, run_round, stage_dir)
+from experiments.orchestrate import (IMPLEMENTATION, LOCAL_IN_MAIN, QUOTA_UNSET, SCENARIO_FOLDERS, Condition,
+                                     ledger_condition, make_run_id, quota_unset, read_ledger, round_order,
+                                     run_condition, run_loadgen, run_round, stage_dir)
 from experiments.schedule import build_schedule
 from plb import protocol
 from plb.config import ConfigError, git_commit, load_config
@@ -100,17 +101,29 @@ def check_dry_run(root: Path, config, round_: int) -> list[str]:
             problems.append(f"{run_id}: no summary.json")
         scenario = int(run_rows[0]["scenario"])
         try:
-            cpu_stat = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))["cpu_stat"]
-        except (FileNotFoundError, KeyError):
+            metadata = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            metadata = {}
+        if "cpu_stat" not in metadata:
             problems.append(f"{run_id}: no cpu.stat readings in metadata.json")
-            cpu_stat = UNSUPPORTED
-        # Only scenario 3 has a quota, so the counters must stay put in scenarios 1 and 2.
+        elif not metadata.get("commit") or not metadata.get("config_hash"):
+            # Without them the analysis can't tell which code and config made the run.
+            problems += [f"{run_id}: metadata.json has no {key}" for key in ("commit", "config_hash")
+                         if not metadata.get(key)]
+        cpu_stat = metadata.get("cpu_stat", UNSUPPORTED)
+        # Only scenario 3 has a quota, so the counters must stay put in scenarios 1 and 2,
+        # and rise on w2 in scenario 3 wherever the backend reads cgroups.
         if scenario != 3 and isinstance(cpu_stat, dict):
             for worker, reading in cpu_stat.items():
                 rise = reading["after"]["nr_throttled"] - reading["before"]["nr_throttled"]
                 if rise:
                     problems.append(f"{run_id}: {worker} was throttled (nr_throttled rose by {rise}) "
                                     f"in scenario {scenario}, which has no quota")
+        if scenario == 3 and isinstance(cpu_stat, dict):
+            rise = cpu_stat["w2"]["after"]["nr_throttled"] - cpu_stat["w2"]["before"]["nr_throttled"]
+            if rise <= 0:
+                problems.append(f"{run_id}: w2 was not throttled (nr_throttled rose by {rise}) in scenario 3, "
+                                "so its quota did not take effect")
         generator, dispatcher = _read_csv(folder / "generator.csv"), _read_csv(folder / "dispatcher.csv")
         if generator is None or dispatcher is None:
             problems.append(f"{run_id}: generator.csv or dispatcher.csv is missing")
@@ -211,14 +224,14 @@ def images_step(args, config) -> None:
     backend = _backend(args, config)
     try:
         if args.quota:
-            if config.quota.cpu_percent is None and backend.verify_quota("w2") != UNSUPPORTED:
-                _stop("quota.cpu_percent is unset; set the quota first")
             backend.apply_quota("w2", config.quota.cpu_percent, config.quota.period_ms)
-            quota = backend.verify_quota("w2")
         elif args.worker == "w2":
             backend.clear_quota("w2")
         backend.restart(args.worker)
         backend.wait_healthy(args.worker)
+        if args.quota:
+            # Read from the running unit's cgroup; a stopped unit has none.
+            quota = backend.verify_quota("w2")
         url = config.addresses.workers[("w1", "w2").index(args.worker)]
         with httpx.Client(timeout=120.0) as client:
             for image in generate_image_set(config.images, config.seeds.image_set):
@@ -366,16 +379,15 @@ def calibrate_step(args, config) -> None:
         backend = _backend(args, config)
         try:
             if scenario == 3:
-                if config.quota.cpu_percent is None and backend.verify_quota("w2") != UNSUPPORTED:
-                    _stop("quota.cpu_percent is unset; set the quota before calibrating scenario 3")
                 backend.apply_quota("w2", config.quota.cpu_percent, config.quota.period_ms)
             else:
                 backend.clear_quota("w2")
-            quota = backend.verify_quota("w2")
             for worker in ("w1", "w2"):
                 backend.restart(worker)
             for worker in ("w1", "w2"):
                 backend.wait_healthy(worker)
+            # Read from the running unit's cgroup; a stopped unit has none.
+            quota = backend.verify_quota("w2")
             throughput = {worker: asyncio.run(_closed_loop(f"{url}/process", jobs, images, args.duration))
                           for worker, url in zip(("w1", "w2"), config.addresses.workers)}
         finally:
@@ -412,16 +424,10 @@ def sweep_step(args, config) -> None:
 
 def quota_check_step(args, config) -> None:
     """Apply the quota on worker 2, run a short load, and report the throttling counters."""
-    backend = _backend(args, config)
-    try:
-        supported = backend.verify_quota("w2") != UNSUPPORTED
-    finally:
-        backend.close()
-    if not supported:
+    # Asked by name: a stopped worker has no cgroup to read, so reading cpu.max can't tell.
+    if args.backend == "local":
         _stop(f"quota-check is unsupported on the {args.backend} backend: it has no cgroups. "
                  "Run it with --backend ssh on the cloud VMs.")
-    if config.quota.cpu_percent is None or config.quota.period_ms is None:
-        _stop("quota.cpu_percent and quota.period_ms must be set")
     root = _step_dir(args, "quota-check")
     rate = args.rate or _default_rate(config, 3, -1)
     folder = _one_run(args, config, root, Condition(3, args.rule, rate), args.run_length)
@@ -453,15 +459,20 @@ def bottleneck_step(args, config) -> None:
     limit = config.monitoring.bottleneck_cpu_percent
     lines = [f"Planned {s['planned_rate']:.2f} per s, achieved {s['achieved_rate']:.2f} per s, "
              f"rate flag {'set' if s['rate_flag'] else 'not set'}.\n",
-             "| Machine | CPU measure | Mean % | Highest % | Below the limit |", "|---|---|---|---|---|"]
+             "| Machine | CPU measure | Mean % | Highest % | Below the limit | Mean steal % | Highest steal % |",
+             "|---|---|---|---|---|---|---|"]
+    steal = s["steal"] or {}
     for machine, sampler, column in ((f"generator host {socket.gethostname()}", "host", "cpu_total_percent"),
                                      ("dispatcher machine", "dispatcher", "cpu_total_percent"),
                                      ("dispatcher process", "dispatcher", "cpu_process_percent")):
         mean, highest = _sampler_cpu(folder / f"sampler-{sampler}.csv", column)
         below = "unknown" if highest is None or limit is None else ("yes" if highest < limit else "no")
-        lines.append(f"| {machine} | {column} | {_ms(mean)} | {_ms(highest)} | {below} |")
+        stolen = steal.get(sampler) or {}
+        lines.append(f"| {machine} | {column} | {_ms(mean)} | {_ms(highest)} | {below} | "
+                     f"{_ms(stolen.get('mean'))} | {_ms(stolen.get('max'))} |")
     lines.append(f"\nLimit `monitoring.bottleneck_cpu_percent` = {limit}. Scenario {args.scenario}, rule "
-                 f"`{args.rule}`. Process CPU is a percent of one CPU.")
+                 f"`{args.rule}`. Process CPU is a percent of one CPU. Steal is the machine's CPU time the cloud "
+                 "host gave to other tenants; psutil counts it as busy CPU, so high steal makes CPU read high.")
     _print_block("bottleneck", args, folder, lines)
 
 
@@ -525,7 +536,8 @@ def dry_run_step(args, config) -> None:
         print("\n".join(["FAIL", *(f"- {problem}" for problem in problems)]))
         sys.exit(1)
     print("PASS: all 36 runs finished, every generator row joins a dispatcher row, every summary computed, "
-          "the throttling counters stayed put in scenarios 1 and 2, and the ledger is complete.")
+          "every metadata.json has the commit and config hash, the throttling counters stayed put in scenarios "
+          "1 and 2 and rose on w2 in scenario 3 (where the backend reads cgroups), and the ledger is complete.")
 
 
 STEPS = {"images": images_step, "calibrate": calibrate_step, "sweep": sweep_step, "quota-check": quota_check_step,
@@ -568,6 +580,12 @@ def main(argv: list[str] | None = None) -> None:
         config = load_config(args.config)
     except ConfigError as exc:
         parser.error(str(exc))
+    if config.stage == "main" and args.backend == "local":
+        parser.error(LOCAL_IN_MAIN)
+    scenario_3 = (args.step in ("calibrate", "quota-check", "dry-run") or getattr(args, "scenario", None) == 3
+                  or getattr(args, "quota", False))
+    if scenario_3 and quota_unset(config, args.backend):
+        parser.error(QUOTA_UNSET)
     STEPS[args.step](args, config)
 
 

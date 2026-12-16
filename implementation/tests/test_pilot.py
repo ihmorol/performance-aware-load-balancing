@@ -2,6 +2,7 @@ import csv
 import dataclasses
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -58,7 +59,10 @@ def complete_dry_run(root, config):
         write_csv(folder / "dispatcher.csv", DISPATCHER_LOG_COLUMNS,
                   [{"request_id": "warmup-w1-0", "warmup": "1"}, {"request_id": "r00000"}])
         (folder / "summary.json").write_text("{}", encoding="utf-8")
-        (folder / "metadata.json").write_text(json.dumps({"cpu_stat": "unsupported"}), encoding="utf-8")
+        (folder / "metadata.json").write_text(json.dumps(METADATA), encoding="utf-8")
+
+
+METADATA = {"commit": "a" * 40, "config_hash": "b" * 64, "cpu_stat": "unsupported"}
 
 
 def test_the_dry_run_check_passes_a_complete_round_and_names_a_run_whose_dispatcher_log_lost_a_row(tmp_path):
@@ -82,6 +86,20 @@ def test_quota_check_on_the_local_backend_exits_non_zero_with_the_unsupported_me
     assert "unsupported on the local backend" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("step", [
+    ["images", "--worker", "w2", "--quota"], ["calibrate"], ["sweep", "--scenario", "3"], ["quota-check"],
+    ["bottleneck", "--scenario", "3", "--rate", "1"], ["dry-run"],
+])
+def test_a_step_with_scenario_3_is_refused_on_the_vms_when_the_quota_is_unset(tmp_path, capsys, step):
+    # dev.toml leaves [quota] empty; the ssh backend would put None into the systemctl command.
+    with pytest.raises(SystemExit) as stopped:
+        pilot.main([*step, "--backend", "ssh", "--config", str(DEV_CONFIG), "--results", str(tmp_path)])
+
+    assert stopped.value.code != 0
+    assert "scenario 3 needs quota.cpu_percent and quota.period_ms" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == []
+
+
 class FakeVms:
     """Command runner and HTTP transport standing in for the four cloud VMs.
 
@@ -93,6 +111,7 @@ class FakeVms:
     def __init__(self, replies):
         self.calls = []
         self.replies = replies
+        self.sampler_rows = []  # what a sampler file copied back holds
 
     def run(self, argv):
         self.calls.append(argv)
@@ -100,7 +119,7 @@ class FakeVms:
             name = Path(argv[-1]).name
             columns = (DISPATCHER_LOG_COLUMNS if name == "dispatcher.csv" else
                        WORKER_LOG_COLUMNS if name.startswith("worker-") else SAMPLER_COLUMNS)
-            write_csv(Path(argv[-1]), columns, [])
+            write_csv(Path(argv[-1]), columns, self.sampler_rows if name.startswith("sampler-") else [])
             return ""
         command = " ".join(argv)
         for key, reply in self.replies.items():
@@ -112,6 +131,8 @@ class FakeVms:
         def handler(request):
             if request.url.path == "/admin/cpu":
                 return httpx.Response(200, json={"cpu_s": 1.0})
+            if request.url.path == "/process":
+                return httpx.Response(200, headers={"X-Processing-Ms": "10.0"})
             return httpx.Response(200, json={"status": "ok"})
         return httpx.MockTransport(handler)
 
@@ -142,10 +163,13 @@ def stat(throttled):
     return f"nr_periods 100\nnr_throttled {throttled}\nthrottled_usec {throttled * 1000}\n"
 
 
+W1_CPU_MAX = "10.128.0.21 cat /sys/fs/cgroup/system.slice/plb-worker.service/cpu.max"
+
+
 def test_quota_check_over_ssh_sets_and_reads_back_the_quota_and_reports_the_throttling(tmp_path, monkeypatch, capsys):
     w2_stat = "10.128.0.22 cat /sys/fs/cgroup/system.slice/plb-worker.service/cpu.stat"
-    vms = cloud_steps(monkeypatch, {"cpu.max": "50000 100000\n", w2_stat: [stat(0), stat(37)],
-                                    "cpu.stat": stat(0)})
+    vms = cloud_steps(monkeypatch, {W1_CPU_MAX: "max 100000\n", "cpu.max": "50000 100000\n",
+                                    w2_stat: [stat(0), stat(37)], "cpu.stat": stat(0)})
 
     pilot.main(["quota-check", "--backend", "ssh", "--config", str(CLOUD_CONFIG), "--results", str(tmp_path),
                 "--rate", "1", "--run-length", "5"])
@@ -153,16 +177,56 @@ def test_quota_check_over_ssh_sets_and_reads_back_the_quota_and_reports_the_thro
     w2_commands = [argv[-1] for argv in vms.calls if argv[0] == "ssh" and argv[-2] == "plb@10.128.0.22"]
     applied = w2_commands.index(
         "sudo -n systemctl set-property --runtime plb-worker.service CPUQuota=50% CPUQuotaPeriodSec=100ms")
-    assert w2_commands[applied + 1] == "cat /sys/fs/cgroup/system.slice/plb-worker.service/cpu.max"
+    restarted = next(i for i, command in enumerate(w2_commands) if "systemctl restart" in command)
+    # A stopped unit has no cgroup, so cpu.max is read only once the worker runs again.
+    read = w2_commands.index("cat /sys/fs/cgroup/system.slice/plb-worker.service/cpu.max")
+    assert applied < restarted < read
     out = capsys.readouterr().out
     assert "nr_throttled rose by 37" in out
     assert "| w2 | 50% | 100 ms | 37 | 37000 |" in out
 
 
+def test_images_with_the_quota_reads_it_back_only_after_worker_2_restarted(tmp_path, monkeypatch, capsys):
+    vms = cloud_steps(monkeypatch, {"cpu.max": "50000 100000\n"})
+    real_client = httpx.Client
+    # The step posts the images with its own client; send those to the fake VMs too.
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: real_client(**{"transport": vms.transport(), **kwargs}))
+    monkeypatch.setattr(pilot, "generate_image_set", lambda images, seed: [
+        SimpleNamespace(image_id=f"{name}-00", size_class=name, data=b"jpeg") for name in pilot.CLASSES])
+
+    pilot.main(["images", "--backend", "ssh", "--config", str(CLOUD_CONFIG), "--results", str(tmp_path),
+                "--worker", "w2", "--quota", "--repeats", "1"])
+
+    w2_commands = [argv[-1] for argv in vms.calls if argv[0] == "ssh" and argv[-2] == "plb@10.128.0.22"]
+    applied = next(i for i, command in enumerate(w2_commands) if "CPUQuota=50%" in command)
+    restarted = next(i for i, command in enumerate(w2_commands) if "systemctl restart" in command)
+    read = w2_commands.index("cat /sys/fs/cgroup/system.slice/plb-worker.service/cpu.max")
+    assert applied < restarted < read
+    assert "quota on w2: {'cpu_percent': 50.0, 'period_ms': 100}" in capsys.readouterr().out
+
+
+def test_bottleneck_shows_cpu_steal_next_to_cpu(tmp_path, monkeypatch, capsys):
+    vms = cloud_steps(monkeypatch, {"cpu.stat": stat(0), "cpu.max": "max 100000\n"})
+    vms.sampler_rows = [{"timestamp_unix_s": "1.0", "cpu_total_percent": "40.0", "cpu_process_percent": "30.0",
+                         "ram_used_mb": "900.0", "cpu_steal_percent": steal} for steal in ("2.0", "6.0")]
+
+    pilot.main(["bottleneck", "--backend", "ssh", "--config", str(CLOUD_CONFIG), "--results", str(tmp_path),
+                "--rate", "1", "--run-length", "3"])
+
+    out = capsys.readouterr().out
+    assert "| Machine | CPU measure | Mean % | Highest % | Below the limit | Mean steal % | Highest steal % |" in out
+    assert "| dispatcher machine | cpu_total_percent | 40.0 | 40.0 | yes | 4.0 | 6.0 |" in out
+
+
 def test_dry_run_over_ssh_runs_all_36_conditions_in_its_own_folder_and_passes(tmp_path, monkeypatch, capsys):
     # The order is shuffled, so cpu.max gets the reply each run in that order expects.
     order = round_order(load_config(CLOUD_CONFIG), 0)
-    vms = cloud_steps(monkeypatch, {"cpu.stat": stat(0), "cpu.max": ["50000 100000\n" if c.scenario == 3 else "max 100000\n" for c in order]})
+    # w2's counters are read before and after each run, and rise only under the scenario 3 quota.
+    w2_stat = "10.128.0.22 cat /sys/fs/cgroup/system.slice/plb-worker.service/cpu.stat"
+    vms = cloud_steps(monkeypatch, {
+        w2_stat: [reply for c in order for reply in (stat(0), stat(7 if c.scenario == 3 else 0))],
+        "cpu.stat": stat(0), W1_CPU_MAX: "max 100000\n",
+        "cpu.max": ["50000 100000\n" if c.scenario == 3 else "max 100000\n" for c in order]})
 
     pilot.main(["dry-run", "--backend", "ssh", "--config", str(CLOUD_CONFIG), "--results", str(tmp_path),
                 "--run-length", "3"])
@@ -221,7 +285,32 @@ def test_the_dry_run_check_names_a_scenario_1_or_2_run_whose_throttling_counters
     counters = {"nr_periods": 10, "nr_throttled": 0, "throttled_usec": 0}
     moved = {**counters, "nr_throttled": 4, "throttled_usec": 900}
     cpu_stat = {"w1": {"before": counters, "after": counters}, "w2": {"before": counters, "after": moved}}
-    (folder / "metadata.json").write_text(json.dumps({"cpu_stat": cpu_stat}), encoding="utf-8")
+    (folder / "metadata.json").write_text(json.dumps({**METADATA, "cpu_stat": cpu_stat}), encoding="utf-8")
 
     assert pilot.check_dry_run(tmp_path, config, 0) == [
         f"{run_id}: w2 was throttled (nr_throttled rose by 4) in scenario 1, which has no quota"]
+
+
+def test_the_dry_run_check_names_a_scenario_3_run_whose_worker_2_was_never_throttled(tmp_path):
+    config = load_config(DEV_CONFIG)
+    complete_dry_run(tmp_path, config)
+    run_id = make_run_id(0, next(c for c in round_conditions(config) if c.scenario == 3), 1)
+    folder = next(stage_dir(tmp_path, config.stage).glob(f"*/{run_id}"))
+    counters = {"nr_periods": 10, "nr_throttled": 0, "throttled_usec": 0}
+    cpu_stat = {worker: {"before": counters, "after": counters} for worker in ("w1", "w2")}
+    (folder / "metadata.json").write_text(json.dumps({**METADATA, "cpu_stat": cpu_stat}), encoding="utf-8")
+
+    assert pilot.check_dry_run(tmp_path, config, 0) == [
+        f"{run_id}: w2 was not throttled (nr_throttled rose by 0) in scenario 3, so its quota did not take effect"]
+
+
+@pytest.mark.parametrize("key", ["commit", "config_hash"])
+def test_the_dry_run_check_names_a_run_whose_metadata_lacks_the_commit_or_config_hash(tmp_path, key):
+    config = load_config(DEV_CONFIG)
+    complete_dry_run(tmp_path, config)
+    run_id = make_run_id(0, round_conditions(config)[0], 1)
+    folder = next(stage_dir(tmp_path, config.stage).glob(f"*/{run_id}"))
+    metadata = {k: v for k, v in METADATA.items() if k != key}
+    (folder / "metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
+
+    assert pilot.check_dry_run(tmp_path, config, 0) == [f"{run_id}: metadata.json has no {key}"]

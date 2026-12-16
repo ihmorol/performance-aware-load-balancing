@@ -4,7 +4,7 @@
         --scenario 2 --rule feedback --rate 2 --round 0 --results local/results
     python -m experiments.orchestrate round --backend local --config config/dev.toml \\
         --round 1 --run-length 5 --results local/results
-    python -m experiments.orchestrate throw-out --run-id r1-s2-feedback-2-a1 \\
+    python -m experiments.orchestrate throw-out --stage main --run-id r1-s2-feedback-2-a1 \\
         --reason "..." --results local/results
 
 The steps of one run follow "Orchestrator" in implementation/spec.md. Each
@@ -37,6 +37,8 @@ LEDGER_COLUMNS = ("timestamp_unix_s", "stage", "round", "scenario", "rule", "rat
 # The scenario folders listed in results/README.md.
 SCENARIO_FOLDERS = {1: "scenario-1-uniform", 2: "scenario-2-mixed", 3: "scenario-3-degraded-worker"}
 WORKERS = ("w1", "w2")
+# Five shuffled rounds of 36 conditions give the 180 main runs.
+MAIN_ROUNDS = range(1, 6)
 SAMPLERS = ("host", "dispatcher", "w1", "w2")
 
 
@@ -88,6 +90,24 @@ def ledger_condition(row: dict) -> Condition:
     return Condition(int(row["scenario"]), row["rule"], float(row["rate"]))
 
 
+def quota_unset(config: Config, backend: str) -> bool:
+    """True when scenario 3 can't run: the quota is unset and the backend would apply it.
+
+    The local backend can't apply a quota at all and records "unsupported".
+    """
+    return backend != "local" and None in (config.quota.cpu_percent, config.quota.period_ms)
+
+
+QUOTA_UNSET = "scenario 3 needs quota.cpu_percent and quota.period_ms, and the config leaves them unset"
+LOCAL_IN_MAIN = "a main stage config refuses the local backend: main runs need the cloud VMs (--backend ssh)"
+
+
+def require(config: Config, backend: Backend, what: str, reading) -> None:
+    """In the main stage, a reading the backend can't take fails the run."""
+    if config.stage == "main" and reading == UNSUPPORTED:
+        raise RuntimeError(f"{what} is unsupported on the {backend.name} backend; main runs need it")
+
+
 def run_loadgen(config_path: Path, target: str, folder: Path, condition: Condition,
                 round_: int, run_id: str, run_length: float | None, extra: tuple[str, ...] = ()) -> None:
     """Step 5: run the load generator and wait for it to finish. extra holds more flags, such as --dry-run."""
@@ -130,18 +150,15 @@ def run_condition(config: Config, config_path: Path, results: Path, round_: int,
         # Raw files are never overwritten, so an existing folder fails the run.
         folder.mkdir(parents=True)
         workers = backend.check_workers()
+        require(config, backend, "the workers' CPU and commit check", workers)
 
+        # set-property --runtime keeps the value for the next start of the unit.
+        expected = {"w1": "cleared", "w2": "cleared"}
         if condition.scenario == 3:
             backend.apply_quota("w2", config.quota.cpu_percent, config.quota.period_ms)
-            expected = {"cpu_percent": config.quota.cpu_percent, "period_ms": config.quota.period_ms}
+            expected["w2"] = {"cpu_percent": config.quota.cpu_percent, "period_ms": config.quota.period_ms}
         else:
             backend.clear_quota("w2")
-            expected = "cleared"
-        quota = backend.verify_quota("w2")
-        if quota not in (expected, UNSUPPORTED):
-            raise RuntimeError(f"w2 quota reads {quota}, expected {expected}")
-        if isinstance(quota, dict):
-            quota = {"w2": quota}
         lap("quota")
 
         # The dispatcher warms up against the workers as soon as it starts,
@@ -150,12 +167,23 @@ def run_condition(config: Config, config_path: Path, results: Path, round_: int,
             backend.restart(worker)
         for worker in WORKERS:
             backend.wait_healthy(worker)
+        # A stopped unit has no cgroup, so the quota is read back only now, from
+        # the cgroups this run uses. w1 is checked too, so a quota left on it is caught.
+        quota = {worker: backend.verify_quota(worker) for worker in WORKERS}
+        for worker in WORKERS:
+            if quota[worker] not in (expected[worker], UNSUPPORTED):
+                raise RuntimeError(f"{worker} quota reads {quota[worker]}, expected {expected[worker]}")
+        if UNSUPPORTED in quota.values():
+            quota = UNSUPPORTED
+        require(config, backend, "the quota read-back", quota)
         backend.restart("dispatcher", rule=condition.rule, scenario=condition.scenario,
                         rate=condition.rate, run_id=run_id)
         backend.wait_healthy("dispatcher")
         lap("restart")
 
         cpu_stat_before = {worker: backend.read_cpu_stat(worker) for worker in WORKERS}
+        for reading in cpu_stat_before.values():
+            require(config, backend, "cpu.stat", reading)
         dispatcher_cpu_start = backend.read_dispatcher_cpu()
         for name in SAMPLERS:
             backend.start_sampler(name, folder / f"sampler-{name}.csv")
@@ -197,6 +225,8 @@ def run_condition(config: Config, config_path: Path, results: Path, round_: int,
             "quota": quota,
             "cpu_stat": cpu_stat,
             "dispatcher_cpu_s": {"start": dispatcher_cpu_start, "end": dispatcher_cpu_end},
+            # The summary's steal flag compares each machine's mean steal with it.
+            "steal_flag_percent": config.monitoring.steal_flag_percent,
             "step_s": step_s,
         }
         (folder / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
@@ -278,15 +308,17 @@ def main(argv: list[str] | None = None) -> None:
     run_parser.add_argument("--scenario", type=int, required=True, choices=(1, 2, 3))
     run_parser.add_argument("--rule", required=True, choices=RULES)
     run_parser.add_argument("--rate", type=float, required=True, help="requests per second")
+    throw_parser.add_argument("--stage", required=True, choices=("pilot", "main"),
+                              help="stage of the run; pilot and main runs can share a run id")
     throw_parser.add_argument("--run-id", required=True)
     throw_parser.add_argument("--reason", required=True)
     args = parser.parse_args(argv)
     results = IMPLEMENTATION / args.results
 
     if args.command == "throw-out":
-        rows = [row for row in read_ledger(results) if row["run_id"] == args.run_id]
+        rows = [row for row in read_ledger(results) if row["run_id"] == args.run_id and row["stage"] == args.stage]
         if not rows:
-            parser.error(f"run id {args.run_id} is not in {results / 'ledger.csv'}")
+            parser.error(f"{args.run_id} is not a {args.stage} run in {results / 'ledger.csv'}")
         run = {key: rows[-1][key] for key in LEDGER_COLUMNS if key not in ("timestamp_unix_s", "status", "reason")}
         append_ledger(results, {**run, "status": "thrown_out", "reason": args.reason})
         return
@@ -301,6 +333,16 @@ def main(argv: list[str] | None = None) -> None:
 
     if config.stage == "main" and args.run_length is not None:
         parser.error("--run-length is for the pilot stage; main runs use run.length_s")
+    if config.stage == "main" and args.backend == "local":
+        parser.error(LOCAL_IN_MAIN)
+    # A main run done twice would leave the analysis two runs to pick from.
+    if config.stage == "main" and args.command == "run":
+        parser.error("main runs come only from 'orchestrate round'; 'run' is for the pilot stage")
+    if config.stage == "main" and args.round not in MAIN_ROUNDS:
+        parser.error(f"the main stage has rounds 1 to {MAIN_ROUNDS[-1]}, not round {args.round}")
+    # A round always has scenario 3.
+    if (args.command == "round" or args.scenario == 3) and quota_unset(config, args.backend):
+        parser.error(QUOTA_UNSET)
 
     def run_one(condition: Condition, attempt: int) -> bool:
         backend = make_backend(args.backend, config, config_path)

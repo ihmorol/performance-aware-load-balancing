@@ -1,11 +1,13 @@
 import csv
 import json
+import math
 
 import pytest
 
+from experiments.sampler import COLUMNS as SAMPLER_COLUMNS
 from plb.rows import DISPATCHER_LOG_COLUMNS, GENERATOR_LOG_COLUMNS
 from plb.summary import main as summary_main
-from plb.summary import nearest_rank, summarize
+from plb.summary import nearest_rank, read_samplers, summarize
 
 # A 30 s run whose first 5 s are dropped, so the measured window is 25 s.
 RUN = {
@@ -66,6 +68,37 @@ def test_mean_and_p95_count_only_successful_requests():
 
     assert summary["mean_ms"] == pytest.approx(200.0)
     assert summary["p95_ms"] == pytest.approx(300.0)
+
+
+def two_runs_that_differ_only_in_20_requests():
+    """The same 80 successes in both runs; run A rejects 20 more at once, run B serves them slowly."""
+    same = [row(5.0 + 0.25 * i, 100 + i) for i in range(80)]
+    a = same + [row(25.0 + 0.25 * i, 3, "rejected") for i in range(20)]
+    b = same + [row(25.0 + 0.25 * i, 2000) for i in range(20)]
+    return summarize(a, RUN), summarize(b, RUN)
+
+
+def test_p95_over_all_requests_does_not_let_a_run_look_faster_by_rejecting_requests():
+    a, b = two_runs_that_differ_only_in_20_requests()
+
+    # Over successes only, A's p95 is the 76th of its 80 successes and B's the 95th of 100: A looks faster.
+    assert (a["p95_ms"], b["p95_ms"]) == (175.0, 2000.0)
+    # Over all 100 requests, A's 95th lands on a rejected request, which counts as slower than any success.
+    assert a["p95_all_ms"] == math.inf
+    assert b["p95_all_ms"] == 2000.0
+
+
+def test_p95_over_all_requests_is_infinite_when_every_request_failed_and_none_when_nothing_was_measured():
+    failed = [row(6.0 + i, 50, outcome) for i, outcome in enumerate(("rejected", "expired", "timeout", "error"))]
+
+    assert summarize(failed, RUN)["p95_all_ms"] == math.inf
+    assert summarize([row(1.0)], RUN)["p95_all_ms"] is None  # only a request in the dropped window
+
+
+def test_p95_over_all_requests_is_finite_with_up_to_5_percent_failed():
+    rows = [row(5.0 + 0.2 * i, 100 + i) for i in range(95)] + [row(25.0 + 0.2 * i, 9, "timeout") for i in range(5)]
+
+    assert summarize(rows, RUN)["p95_all_ms"] == 194.0
 
 
 def test_p95_per_size_class_in_scenario_2():
@@ -163,6 +196,24 @@ def test_max_send_lag_covers_the_measured_window_only():
     assert summarize(rows, RUN)["max_send_lag_ms"] == pytest.approx(12.5)
 
 
+def test_a_stall_in_the_middle_of_a_run_sets_the_lag_flag_though_the_achieved_rate_passes():
+    # 50 requests, 10 of them sent 3 s late but still inside the window, so the rate flag can't see it.
+    rows = [row(5.0 + 0.4 * i, actual_s=5.0 + 0.4 * i + (3.0 if 20 <= i < 30 else 0.0)) for i in range(50)]
+
+    summary = summarize(rows, {**RUN, "max_send_lag_ms": 200.0})
+
+    assert summary["rate_flag"] is False
+    assert summary["max_send_lag_ms"] == pytest.approx(3000.0)
+    assert summary["lag_flag"] is True
+
+
+def test_the_lag_flag_is_off_within_the_limit_and_none_when_the_limit_is_unset():
+    rows = [row(6.0, actual_s=6.15), row(7.0)]
+
+    assert summarize(rows, {**RUN, "max_send_lag_ms": 200.0})["lag_flag"] is False
+    assert summarize(rows, RUN)["lag_flag"] is None  # an older loadgen.json has no limit
+
+
 def write_csv(path, columns, rows):
     with open(path, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=columns, restval="")
@@ -182,12 +233,16 @@ def test_summary_command_writes_summary_json_in_the_run_folder(tmp_path, capsys)
     assert summary == {
         "run_id": "hand", "rule": "rr", "scenario": 2, "round": 1,
         "measured": 3, "successes": 2, "mean_ms": 200.0, "p95_ms": 300.0,
+        # 3 requests and 1 failed, so the 95th percentile rank (3rd) lands on the failure.
+        "p95_all_ms": math.inf,
         "p95_by_class_ms": {"small": 100.0, "medium": 300.0, "large": None},
         "throughput": 0.08, "offered_rate": 2.0,
         "failures": {"rejected": 1, "expired": 0, "timeout": 0, "error": 0},
-        "planned_rate": 0.12, "achieved_rate": 0.12, "rate_flag": False, "max_send_lag_ms": 0.0,
+        "planned_rate": 0.12, "achieved_rate": 0.12, "rate_flag": False, "max_send_lag_ms": 0.0, "lag_flag": None,
         # No dispatcher.csv or metadata.json in this run folder.
         "mean_select_ns": None, "probe_count": None, "dispatcher_cpu_s": None, "throttling": None,
+        # No sampler files either.
+        "steal": None, "steal_flag": None,
     }
 
 
@@ -286,3 +341,44 @@ def test_summary_command_reads_the_dispatcher_log_and_metadata_when_the_run_fold
     assert summary["dispatcher_cpu_s"] == pytest.approx(3.5)
     assert summary["throttling"] is None
     assert (summary["mean_ms"], summary["p95_ms"]) == (200.0, 300.0)
+
+
+def sampler_rows(*steal):
+    return [{"timestamp_unix_s": f"{1000 + i}.000", "cpu_total_percent": "50.0", "cpu_process_percent": "",
+             "ram_used_mb": "900.0", "cpu_steal_percent": value} for i, value in enumerate(steal)]
+
+
+def test_steal_per_machine_comes_from_the_sampler_files_and_sets_the_flag_above_the_limit(tmp_path):
+    write_csv(tmp_path / "sampler-host.csv", SAMPLER_COLUMNS, sampler_rows("0.0", "1.0", "2.0"))
+    write_csv(tmp_path / "sampler-w2.csv", SAMPLER_COLUMNS, sampler_rows("4.0", "9.0", "11.0"))
+    # Windows and the local backend leave the column empty.
+    write_csv(tmp_path / "sampler-w1.csv", SAMPLER_COLUMNS, sampler_rows("", ""))
+    samplers = read_samplers(tmp_path)
+
+    summary = summarize(GENERATOR_ROWS, RUN, DISPATCHER_ROWS, {**METADATA, "steal_flag_percent": 5.0}, samplers)
+
+    assert summary["steal"] == {"host": {"mean": 1.0, "max": 2.0}, "w1": None, "w2": {"mean": 8.0, "max": 11.0}}
+    assert summary["steal_flag"] is True
+    assert summarize(GENERATOR_ROWS, RUN, DISPATCHER_ROWS, {**METADATA, "steal_flag_percent": 10.0},
+                     samplers)["steal_flag"] is False
+
+
+def test_steal_flag_is_none_without_a_limit_or_without_any_steal_reading(tmp_path):
+    empty = {"host": sampler_rows("", "")}
+    some = {"host": sampler_rows("1.0")}
+
+    assert summarize(GENERATOR_ROWS, RUN, DISPATCHER_ROWS, {**METADATA, "steal_flag_percent": 5.0}, empty)["steal_flag"] is None
+    assert summarize(GENERATOR_ROWS, RUN, DISPATCHER_ROWS, METADATA, some)["steal_flag"] is None
+    assert summarize(GENERATOR_ROWS, RUN)["steal"] is None
+
+
+def test_the_summary_command_reads_the_sampler_files(tmp_path):
+    write_csv(tmp_path / "generator.csv", GENERATOR_LOG_COLUMNS, GENERATOR_ROWS)
+    (tmp_path / "loadgen.json").write_text(json.dumps(RUN), encoding="utf-8")
+    (tmp_path / "metadata.json").write_text(json.dumps({**METADATA, "steal_flag_percent": 5.0}), encoding="utf-8")
+    write_csv(tmp_path / "sampler-dispatcher.csv", SAMPLER_COLUMNS, sampler_rows("6.0", "8.0"))
+
+    summary_main(["--run-dir", str(tmp_path)])
+
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert (summary["steal"], summary["steal_flag"]) == ({"dispatcher": {"mean": 7.0, "max": 8.0}}, True)

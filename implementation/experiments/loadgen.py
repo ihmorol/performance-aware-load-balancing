@@ -186,6 +186,8 @@ def main(argv: list[str] | None = None) -> None:
         "length_s": length_s,
         "dropped_window_s": dropped_s,
         "achieved_rate_tolerance": config.run.achieved_rate_tolerance,
+        # Unset is allowed in the pilot stage; the summary's lag flag is then None.
+        "max_send_lag_ms": config.run.max_send_lag_ms,
         "schedule_seed": seed,
     }
     (out / "loadgen.json").write_text(json.dumps(run_info, indent=2) + "\n", encoding="utf-8")

@@ -11,7 +11,7 @@ The build follows [spec.md](spec.md) and the order in [ORCHESTRATION.md](ORCHEST
 - `dispatcher/`: routing rules and the forwarding path. Built.
 - `experiments/`: the load generator, the sampler, the version record, and the orchestrator with its local and SSH backends, and the pilot tools are built. The per-run summary lives in `plb.summary`.
 - `setup/`: the cloud VM setup guide, systemd units, the sudo rule, and the provision and deploy scripts. Not yet run on real VMs.
-- `config/dev.toml`: development values for localhost. `config/cloud.toml` has the same values with the four cloud VMs' addresses and the `[ssh]` section. Neither holds pilot results.
+- `config/dev.toml`: development values for localhost. `config/cloud.toml` has the same values with the four cloud VMs' addresses, the `[ssh]` section, and a development quota for the scenario 3 smoke test. Neither holds pilot results.
 - `tests/`: the test suite.
 
 ## Setting up
@@ -30,7 +30,7 @@ Every package in `requirements.txt` is pinned with `==`, so the host and every V
 
 ## Config
 
-One TOML file holds every tunable value. `plb.config.load_config` reads it and refuses keys it doesn't know. A key missing from the file loads as `None`, which the `pilot` stage allows. With `stage = "main"`, loading fails if any key is still unset, if the config file itself is not committed, or if tracked files in the git working tree have uncommitted changes. Other untracked files, such as run outputs, are ignored. `config_hash` gives the SHA-256 of the file bytes and `git_commit` gives the commit id; both go into each run's metadata.
+One TOML file holds every tunable value. `plb.config.load_config` reads it and refuses keys it doesn't know. A key missing from the file loads as `None`, which the `pilot` stage allows. When both timeouts are set, `generator.timeout_ms` must be larger than `dispatcher.timeout_ms`, in either stage. With `stage = "main"`, loading fails if any key is still unset, if the config file itself is not committed, or if tracked files in the git working tree have uncommitted changes. Other untracked files, such as run outputs, are ignored. `config_hash` gives the SHA-256 of the file bytes and `git_commit` gives the commit id; both go into each run's metadata.
 
 TOML files are checked out with LF line endings on every OS (see `.gitattributes`), so the same commit gives the same config hash on Windows and Linux.
 
@@ -51,7 +51,7 @@ python -m worker --config config/dev.toml --port 8101
 Add `--host 0.0.0.0` on a VM. The queue capacity comes from `worker.queue_capacity`.
 
 - `POST /process` takes JPEG bytes. The worker decodes the image, resizes it to half width and height with LANCZOS, and encodes it as JPEG quality 80. Only that work is timed. The reply is 200 with the JPEG and the headers `X-Outcome: done`, `X-Processing-Ms`, and `X-Output-Bytes`.
-- One request is processed at a time, and up to `queue_capacity` more wait in the queue. When the queue is full, the reply is 503 with `X-Outcome: rejected` at once.
+- One request is processed at a time, and up to `queue_capacity` more wait in the queue. When the queue is full, the reply is 503 with `X-Outcome: rejected` at once. The worker counts the requests it has accepted and not yet answered, so an idle worker sent `queue_capacity` + 1 requests at the same moment accepts all of them.
 - `X-Budget-Ms` is the time budget from arrival. If it has passed by the time a queued request would start, the reply is 504 with `X-Outcome: expired` and no image work is done. A request without the header never expires. A header that isn't a number gets 400 with `X-Outcome: error`.
 - A body Pillow can't decode gets 500 with `X-Outcome: error`. The worker keeps serving other requests.
 - `GET /health` does no image work.
@@ -95,21 +95,23 @@ The target takes the same POST as the worker's `/process`, so a worker can stand
 - `--rate` must be above 0.
 - `--run-length <s>` replaces `run.length_s` for a short pilot or development run, and W shrinks by the same share. With `config/dev.toml` (30 s, W 5 s), `--run-length 5` gives W ≈ 0.833 s. A `main` stage config refuses the flag.
 
-The run folder gets three files from the generator. `schedule.csv` (`request_id, planned_offset_s, image_id, size_class`) is written before sending, and the same seed always gives the same bytes. `generator.csv` has one row per request with the columns in `plb.rows.GENERATOR_LOG_COLUMNS`. Chosen worker, processing time, and output size come from the reply headers and stay empty when the reply has none. `loadgen.json` holds the run parameters: run id, rule, scenario, rate, round, target, the run length and dropped window actually used, tolerance, and the schedule seed.
+The run folder gets three files from the generator. `schedule.csv` (`request_id, planned_offset_s, image_id, size_class`) is written before sending, and the same seed always gives the same bytes. `generator.csv` has one row per request with the columns in `plb.rows.GENERATOR_LOG_COLUMNS`. Chosen worker, processing time, and output size come from the reply headers and stay empty when the reply has none. `loadgen.json` holds the run parameters: run id, rule, scenario, rate, round, target, the run length and dropped window actually used, tolerance, the send lag limit `run.max_send_lag_ms`, and the schedule seed.
 
 `plb.summary` reads `generator.csv` and `loadgen.json`, plus `dispatcher.csv` and `metadata.json` when the run folder has them, and writes `summary.json`. The measured window is every request planned at or after the dropped window W from `loadgen.json`, and its length is the run length minus W. A W as long as the run or longer is an error.
 
 - `measured` and `successes` count requests in the measured window.
 - `mean_ms` and `p95_ms` cover successful requests only. p95 is the nearest rank: sort, then take the value at position ceil(0.95 × n).
+- `p95_all_ms` is the nearest-rank p95 over every measured request, where a failed request counts as slower than any success. It is infinite (`Infinity` in summary.json) when more than 5% of the measured requests failed, and null only when nothing was measured. The analysis compares rules on this one.
 - `p95_by_class_ms` gives p95 for small, medium, and large in scenarios 2 and 3, and is null in scenario 1.
 - `throughput` is successes divided by the window length, shown next to `offered_rate`, the run's `--rate`.
 - `failures` counts rejected, expired, timeout, and error.
 - `planned_rate` counts requests planned in the window and `achieved_rate` counts requests actually sent in the window, both divided by its length. `rate_flag` is true when the two differ by more than `run.achieved_rate_tolerance` of the planned rate. Comparing with the schedule instead of the offered rate means the random spread of a Poisson schedule never sets the flag. The flag is also true when nothing was planned in the window.
-- `max_send_lag_ms` is the largest send lag in the window.
+- `max_send_lag_ms` is the largest send lag in the window. `lag_flag` is true when it is above `run.max_send_lag_ms`, so a stall in the middle of a run that still sends everything inside the window gets flagged too. It is null when the limit is unset.
 - `mean_select_ns` is the mean `select_ns` over the dispatcher rows of measured requests, without warm-up requests and probes.
 - `probe_count` counts the probe rows in the dispatcher log.
 - `dispatcher_cpu_s` is the dispatcher CPU time at the end of the run minus the time at the start, from `metadata.json`.
 - `throttling` gives, for each worker, the change in each cpu.stat counter (`nr_periods`, `nr_throttled`, `throttled_usec`). It is null when `cpu_stat` in `metadata.json` is `"unsupported"`, as on the local backend.
+- `steal` gives, for each `sampler-<name>.csv` in the run folder, the mean and highest `cpu_steal_percent`, or null for a machine whose column is empty (Windows, the local backend). `steal_flag` is true when any machine's mean is above `monitoring.steal_flag_percent`, which `metadata.json` records; it is null when that is unset or no machine has a steal reading. psutil counts steal as busy CPU, so high steal also makes the CPU columns read high.
 
 Response times come only from `generator.csv`, so warm-up and probe rows never enter them. A value that can't be computed, such as p95 with no successes, is null. Without `dispatcher.csv` or `metadata.json`, as in a run sent straight to a worker, the fields that need them are null too.
 
@@ -128,30 +130,34 @@ python -m experiments.orchestrate run --backend local --config config/dev.toml \
     --scenario 2 --rule feedback --rate 2 --round 0 --results local/results
 python -m experiments.orchestrate round --backend local --config config/dev.toml \
     --round 1 --run-length 5 --results local/results
-python -m experiments.orchestrate throw-out --run-id r1-s2-feedback-2-a1 \
+python -m experiments.orchestrate throw-out --stage main --run-id r1-s2-feedback-2-a1 \
     --reason "..." --results local/results
 ```
 
 `--results` defaults to `../results`, relative to this folder. Runs on a laptop should use `--results local/results`, so they never land in `results/` and can't be mistaken for measurements. `--run-length` shortens the run and is refused in the main stage. The config is loaded before any backend starts, so a main stage config with an unset value or a dirty working tree is refused before any service runs.
 
-The local backend starts every service as a process on this machine with the ports from `config.addresses`. It has no cgroups, so the quota and cpu.stat operations return `unsupported`, and metadata.json records them that way. Ctrl+C is safe, but on Windows a hard kill of the orchestrator leaves the services running, so stop them by the PIDs that `netstat -ano` shows before the next run; until then, starting a service on a taken port fails the run with a message that names the port. The backends are listed in `experiments/backends.py`.
+The local backend starts every service as a process on this machine with the ports from `config.addresses`. It has no cgroups, so the quota and cpu.stat operations return `unsupported`, and metadata.json records them that way. That is only allowed in the pilot stage: a main stage config refuses `--backend local` in `orchestrate` and in the pilot tools, and in the main stage any reading a backend can't take (the workers' CPU and commit check, the quota read-back, cpu.stat) fails the run. Ctrl+C is safe, but on Windows a hard kill of the orchestrator leaves the services running, so stop them by the PIDs that `netstat -ano` shows before the next run; until then, starting a service on a taken port fails the run with a message that names the port. The backends are listed in `experiments/backends.py`.
 
-The SSH backend (`--backend ssh`) runs the services on the cloud VMs and reaches them only with `ssh`, `scp`, and the config, so it works on any provider. It restarts the systemd units with the run's arguments, sets and reads the quota through `systemctl set-property --runtime` and `cpu.max`, reads `cpu.stat`, runs the service samplers on their VMs, and copies every log back into the run folder. Before each run it compares the two workers' CPU model and vCPU count and fails the run when they differ. Setup is in [setup/README.md](setup/README.md).
+On the SSH backend, scenario 3 needs `quota.cpu_percent` and `quota.period_ms`. With either unset, `orchestrate run` in scenario 3, `orchestrate round`, and every pilot step that uses scenario 3 stop with an error before anything starts.
+
+The SSH backend (`--backend ssh`) runs the services on the cloud VMs and reaches them only with `ssh`, `scp`, and the config, so it works on any provider. It restarts the systemd units with the run's arguments, sets and reads the quota through `systemctl set-property --runtime` and `cpu.max`, reads `cpu.stat`, runs the service samplers on their VMs, and copies every log back into the run folder. A sampler's file on the VM carries the run id, and before it starts, any sampler of that service left by a crashed run is stopped with `pkill`, so no old sampler writes into a new run's file. Before each run it compares the two workers' CPU model and vCPU count and fails the run when they differ. Setup is in [setup/README.md](setup/README.md).
 
 One run follows the steps of "Orchestrator" in [spec.md](spec.md):
 
 1. Write a `started` row to the ledger, then check that both workers have the same CPU model and vCPU count (SSH backend only).
-2. In scenario 3, apply the quota from `[quota]` to w2 and read it back. In scenarios 1 and 2, clear it.
-3. Restart w1 and w2 and wait for their health checks, then restart the dispatcher with the run's rule, scenario, rate, and run id and wait for its health check, which passes only after warm-up. A failed warm-up fails the run at once.
+2. In scenario 3, set the quota from `[quota]` on w2. In scenarios 1 and 2, clear it. systemd keeps the value for the unit's next start.
+3. Restart w1 and w2 and wait for their health checks. Then read `cpu.max` on both: w2 must show the run's quota (or none in scenarios 1 and 2) and w1 none. A stopped unit has no cgroup, so the read waits for the restart. Then restart the dispatcher with the run's rule, scenario, rate, and run id and wait for its health check, which passes only after warm-up. A failed warm-up fails the run at once.
 4. Read cpu.stat on both workers and the dispatcher CPU time, then start the samplers for the host, the dispatcher, and both workers.
 5. Run `python -m experiments.loadgen` against the dispatcher. A non-zero exit fails the run.
 6. Read cpu.stat and the dispatcher CPU time again, stop the samplers, and have the dispatcher and both workers write their logs into the run folder.
-7. Write metadata.json (commit, config hash, seeds, the workers' CPU details, quota, cpu.stat, dispatcher CPU time at start and end, time of each step) and summary.json.
+7. Write metadata.json (commit, config hash, seeds, the workers' CPU details, quota per worker, cpu.stat, dispatcher CPU time at start and end, the steal flag limit, time of each step) and summary.json.
 8. Write a `finished` row. Any error in steps 2 to 7 writes `failed` with the error text instead. The backend stops every service and sampler in either case.
 
 The ledger is `<results>/ledger.csv`. Rows are only ever appended. Its columns are `timestamp_unix_s, stage, round, scenario, rule, rate, attempt, run_id, status, reason`, and status is `started`, `finished`, `failed`, or `thrown_out`. The run id is `r<round>-s<scenario>-<rule>-<rate>-a<attempt>`, such as `r1-s2-feedback-2-a1`. Each attempt gets its own run id, also one cut off by Ctrl+C.
 
 A round is every scenario with its three rates from `[rates]`, times the four rules: 36 conditions. They are shuffled with the seed `"<seeds.round_order>:<round>"`, and the seed and order are saved to `round-<n>-order.json` before the first run. Conditions the ledger already marks finished in that stage and round are skipped, so a round stopped with Ctrl+C can be started again with the same command. A failed run is run once more at the end of the round, and both attempts stay in the ledger. `round` exits 0 only when all 36 conditions are finished.
+
+In the main stage, runs come only from `round`, with a round from 1 to 5. `orchestrate run` is for the pilot stage, and a main stage config refuses it, so no main run can be done twice by hand.
 
 Run folders:
 
@@ -160,7 +166,7 @@ Run folders:
 
 The scenario folders are `scenario-1-uniform`, `scenario-2-mixed`, and `scenario-3-degraded-worker`, as in [results/README.md](../results/README.md). Each run folder holds `schedule.csv`, `generator.csv`, `loadgen.json`, `dispatcher.csv`, `worker-w1.csv`, `worker-w2.csv`, `sampler-host.csv`, `sampler-dispatcher.csv`, `sampler-w1.csv`, `sampler-w2.csv`, `metadata.json`, and `summary.json`.
 
-`throw-out` appends a `thrown_out` row with the reason for a run already in the ledger. It changes nothing else.
+`throw-out` appends a `thrown_out` row with the reason for a run already in the ledger. It changes nothing else. `--stage` is required, because pilot and main runs share the ledger and the run id pattern: the run id must be in that stage, the row carries that stage, and the analysis leaves out a thrown-out run only in its own stage.
 
 ## Pilot tools
 
@@ -184,9 +190,9 @@ The rates above are examples, not chosen values. Each step writes its data to a 
 - `images` times each image alone on one worker (`--worker`, w1 by default) and proposes three classes, split at the two largest gaps between the sorted median times. It also gives the median and p95 per size class. With `--worker w2 --quota` it times them on w2 under the scenario 3 quota, which is what D and T need, and prints D = (C + 1) x large class p95 when `worker.queue_capacity` is set.
 - `estimates` makes one run under least unfinished requests, whose routing doesn't read the estimate. It replays each worker's processing times through the dispatcher's EWMA update for each `--candidates` weight and reports the p95 and largest jump, then shows the estimate after warm-up and a table of mean queue lengths and estimates per time bucket. The EWMA weight, K, and W are chosen from it.
 - `calibrate` keeps two requests in flight at each worker for `--duration` seconds per scenario, with the quota on w2 in scenario 3. Weights are the smallest integer ratio within 0.02 of each worker's share of the throughput, with a sum of at most `weights.max_sum`. Capacity is the sum of both throughputs.
-- `sweep`, `bottleneck`, `send-accuracy`, `spread`, and `quota-check` use the orchestrator's normal run steps. `send-accuracy` runs once with `spin_wait` off and once on, from config copies that only the load generator reads, and reports send lag and p95 response time for each. `spread` runs one condition in rounds 1 to 5, so each run has its round's schedule.
+- `sweep`, `bottleneck`, `send-accuracy`, `spread`, and `quota-check` use the orchestrator's normal run steps. `send-accuracy` runs once with `spin_wait` off and once on, from config copies that only the load generator reads, and reports send lag and p95 response time for each. `spread` runs one condition in rounds 1 to 5, so each run has its round's schedule. `bottleneck` shows each machine's mean and highest CPU steal next to its CPU.
 - `quota-check` stops with an "unsupported" message on the local backend, which has no cgroups.
-- `dry-run` runs all 36 conditions once in a new folder under `<results>/dry-run`, with a ledger of its own, so it never mixes with the main runs. It prints PASS only when every run finished with no failed attempt, every generator row joins a dispatcher row, every summary computed, the throttling counters stayed put in scenarios 1 and 2, and the ledger is complete. Otherwise it prints FAIL and one line per run and check. In the main stage it passes `--dry-run` to the load generator, which then accepts `--run-length`.
+- `dry-run` runs all 36 conditions once in a new folder under `<results>/dry-run`, with a ledger of its own, so it never mixes with the main runs. It prints PASS only when every run finished with no failed attempt, every generator row joins a dispatcher row, every summary computed, every run's metadata.json has the commit and config hash, the throttling counters stayed put in scenarios 1 and 2 and rose on w2 in every scenario 3 run (on a backend that reads cgroups), and the ledger is complete. Otherwise it prints FAIL and one line per run and check. In the main stage it passes `--dry-run` to the load generator, which then accepts `--run-length`.
 
 On the SSH backend every run also checks that the two workers have the same CPU model and vCPU count and that all three VMs run this machine's commit.
 
@@ -196,20 +202,22 @@ The week 6 analysis turns a stage's runs into the paper's tables and figures (#2
 
 ```bash
 pip install -r requirements-analysis.txt
-python -m experiments.analysis --results ../results               # the main runs
-python -m experiments.analysis --results local/results-rounds --stage pilot   # laptop rounds, for trying it
+python -m experiments.analysis --results ../results --config config/<frozen config>.toml     # the main runs
+python -m experiments.analysis --results local/results-rounds --stage pilot --config config/dev.toml   # laptop rounds, for trying it
 ```
 
-It reads the ledger, takes the finished run of each round and condition, leaves out thrown-out runs, and recomputes every run's metrics from its raw files with `plb.summary`. It writes to `<results>/analysis` (or `--out`):
+`--config` names the config the runs used. In the main stage the analysis stops with an error unless every kept run has the same commit and the same config hash, that hash is the given config's `config_hash`, and every run's metadata says stage main and backend ssh. Pilot runs can come from several configs, so in the pilot stage the same checks only add warnings to report.md. The git checks of a main stage config are skipped here, since the analysis reads the file and never starts a run.
 
-- `runs.csv`: one row per run.
+It reads the ledger, takes the finished run of each round and condition, leaves out thrown-out runs, and recomputes every run's metrics from its raw files with `plb.summary`. Two finished runs of one round and condition stop it with an error until one is thrown out, so it never picks one silently. report.md lists every attempt it did not keep: failed, cut off with no end row, or thrown out, with the reason. It writes to `<results>/analysis` (or `--out`):
+
+- `runs.csv`: one row per run, with its commit and config hash, the send lag and its flag, and the largest machine mean CPU steal (`max_mean_steal_percent`) and its flag.
 - `conditions.csv`: per scenario, rate, and rule, the number of runs and the median, min, and max of each metric.
-- `comparisons.csv`: every pair of rules per scenario and rate, "clear" only when their p95 ranges don't overlap. A pair is "unknown" when either side has fewer than 5 runs, because a narrower range would make a clear difference easier to claim.
+- `comparisons.csv`: every pair of rules per scenario and rate, "clear" only when their p95 ranges don't overlap. The comparisons and H1 to H3 use `p95_all_ms`, so a rule can't look faster by rejecting requests; report.md shows its infinite value as "over 5% failed". `runs.csv` and `conditions.csv` carry both p95 values, and the figures show the successes-only p95. A pair is "unknown" when either side has fewer than 5 runs, because a narrower range would make a clear difference easier to claim.
 - `overhead.csv`: dispatcher CPU time, mean select time, and probe count per scenario and rule.
 - `p95-against-rate.png` and `p95-per-size-class-scenario-2.png` and `-3.png`.
-- `report.md`: the run counts, flagged and missing runs, the commits the runs came from, H1 to H3 as held, not held, or unclear with the numbers, and the tables above.
+- `report.md`: the run counts, runs flagged for the achieved rate, the send lag, or CPU steal (all kept), missing runs, the commits the runs came from, H1 to H3 as held, not held, or unclear with the numbers, and the tables above.
 
-The rules for each verdict are in `hypotheses()` in `experiments/analysis/__init__.py` and in `notes/decisions.md`.
+The rules for each verdict are in `hypotheses()` in `experiments/analysis/__init__.py` and in `notes/decisions.md` (the 2026-11-24 row and the two 2026-12-12 rows). The planned rates come from `--config`, so a planned rate with no runs shows up as conditions with 0 runs in `conditions.csv`, as "unknown" pairs in `comparisons.csv`, and in the verdicts as missing runs, never as a different highest or lightest rate.
 
 ## Before running experiments
 

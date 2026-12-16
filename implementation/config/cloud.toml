@@ -27,6 +27,8 @@ spin_wait = false
 length_s = 30.0
 dropped_window_s = 5.0
 achieved_rate_tolerance = 0.05
+# Development value, not a pilot result; the send-accuracy check sets it.
+max_send_lag_ms = 200.0
 
 [rates]
 scenario1 = [1.0, 2.0, 3.0]
@@ -54,12 +56,17 @@ small = 0.4
 medium = 0.4
 large = 0.2
 
-# The CPU quota can't be applied on localhost, so it stays unset here.
+# Development values so the scenario 3 smoke test has a quota to apply. They
+# are not pilot results; the pilot replaces them.
 [quota]
+cpu_percent = 50.0
+period_ms = 100
 
 [monitoring]
 sampler_interval_s = 1.0
 bottleneck_cpu_percent = 80.0
+# Development value, not a pilot result; the pilot sets it.
+steal_flag_percent = 5.0
 
 [seeds]
 image_set = 1

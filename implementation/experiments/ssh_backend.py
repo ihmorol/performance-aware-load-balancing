@@ -24,11 +24,16 @@ from plb.config import Config, git_commit
 UNITS = {"w1": "plb-worker.service", "w2": "plb-worker.service", "dispatcher": "plb-dispatcher.service"}
 # On each VM, relative to the user's home: run files (env files, logs, sampler CSVs).
 RUN_DIR = "plb-run"
+# A command still running after this is stuck, for example on a VM that stopped answering.
+COMMAND_TIMEOUT_S = 120
 
 
 def run_command(argv: list[str]) -> str:
     """Run one ssh or scp command and return its output. Every call goes through here."""
-    result = subprocess.run(argv, capture_output=True, text=True)
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=COMMAND_TIMEOUT_S)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"{' '.join(argv)} did not finish within {COMMAND_TIMEOUT_S} s") from exc
     if result.returncode != 0:
         raise RuntimeError(f"{' '.join(argv)} failed with code {result.returncode}: {result.stderr.strip()}")
     return result.stdout
@@ -37,6 +42,9 @@ def run_command(argv: list[str]) -> str:
 def parse_cpu_stat(text: str) -> dict:
     """The three throttling counters from a cgroup v2 cpu.stat file."""
     values = dict(line.split() for line in text.splitlines() if line.strip())
+    if "nr_throttled" not in values:
+        # cgroup v2 writes the throttling lines only when the cpu controller is on.
+        raise RuntimeError("cpu.stat has no nr_throttled; the cpu controller is off for plb-worker.service")
     return {key: int(values[key]) for key in ("nr_periods", "nr_throttled", "throttled_usec")}
 
 
@@ -69,10 +77,12 @@ class SshBackend(Backend):
         return f"{self.config.ssh.user}@{urlsplit(self.urls[service]).hostname}"
 
     def _ssh(self, service: str, command: str) -> str:
-        return self.run(["ssh", "-i", self.key, "-o", "BatchMode=yes", self._target(service), command])
+        # -n gives the remote command no stdin; ConnectTimeout fails an unreachable VM in 10 s.
+        return self.run(["ssh", "-n", "-i", self.key, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+                         self._target(service), command])
 
     def _scp(self, source: str, destination: str) -> None:
-        self.run(["scp", "-i", self.key, "-o", "BatchMode=yes", source, destination])
+        self.run(["scp", "-i", self.key, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", source, destination])
 
     def start(self, service, rule=None, scenario=None, rate=None, run_id=None):
         # systemctl restart also starts a stopped unit.
@@ -116,7 +126,13 @@ class SshBackend(Backend):
                 [sys.executable, "-m", "experiments.sampler", "--out", str(path), "--interval", str(interval)],
                 cwd=IMPLEMENTATION)
             return
-        remote = f"{self.home}/{RUN_DIR}/sampler-{name}.csv"
+        # A sampler left running by a crashed run is stopped first. [e] keeps the pattern from
+        # matching the shell that runs pkill, whose command line holds the pattern too.
+        self._ssh(name, f"pkill -u {self.config.ssh.user} -f '[e]xperiments[.]sampler --out [^ ]*/sampler-{name}-'"
+                        " || true")
+        # The run folder is named by run id. With it in the file name, an old sampler
+        # can't write into this run's file.
+        remote = f"{self.home}/{RUN_DIR}/sampler-{name}-{Path(path).parent.name}.csv"
         pid = self._ssh(name, f"cd plb/implementation && nohup .venv/bin/python -m experiments.sampler"
                               f" --out {remote} --interval {interval}"
                               f" --pid $(systemctl show -p MainPID --value {UNITS[name]}) > /dev/null 2>&1 & echo $!")
