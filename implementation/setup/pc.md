@@ -132,12 +132,14 @@ Then follow "Smoke test" and "Version record" in [README.md](README.md), with `c
 
 Run the steps of `experiments.pilot` with `--backend ssh --config config/cloud.toml` in the order of the "Pilot and calibration" table in `implementation/spec.md`: `images`, `calibrate`, `sweep`, `quota-check`, `bottleneck`, `send-accuracy`, `spread`, `estimates`. Record each value with its method in `notes/decisions.md`. The dry run comes after the freeze, as `implementation/ORCHESTRATION.md` says.
 
-Copy results out to Windows after each session:
+Copy results out to Windows after each session, with the VM address from `multipass list` and the key from step 5:
 
 ```powershell
-multipass exec plb-host -- sudo lxc file pull -r plb-gen/home/plb/plb/results /home/ubuntu/
-multipass transfer --recursive plb-host:/home/ubuntu/results .\results-from-pc
+multipass exec plb-host -- bash -c "sudo rm -rf ~/results && sudo lxc file pull -r plb-gen/home/plb/plb/results ~/"
+scp -r -i $HOME\.ssh\plb-vm ubuntu@<vm address>:/home/ubuntu/results .\results-from-pc
 ```
+
+Don't use `multipass transfer` for this. The files it writes on Windows give your account no right to delete them, so only an administrator can remove or move them later. Files from `scp` are yours.
 
 ## New code later
 
