@@ -1,0 +1,11 @@
+timestamp_unix_s,stage,round,scenario,rule,rate,attempt,run_id,status,reason
+1797474897.439,pilot,1,2,lur,26.8,1,r1-s2-lur-26.8-a1,started,
+1797474970.437,pilot,1,2,lur,26.8,1,r1-s2-lur-26.8-a1,finished,
+1797474970.451,pilot,2,2,lur,26.8,1,r2-s2-lur-26.8-a1,started,
+1797475043.195,pilot,2,2,lur,26.8,1,r2-s2-lur-26.8-a1,finished,
+1797475043.209,pilot,3,2,lur,26.8,1,r3-s2-lur-26.8-a1,started,
+1797475115.892,pilot,3,2,lur,26.8,1,r3-s2-lur-26.8-a1,finished,
+1797475115.905,pilot,4,2,lur,26.8,1,r4-s2-lur-26.8-a1,started,
+1797475188.705,pilot,4,2,lur,26.8,1,r4-s2-lur-26.8-a1,finished,
+1797475188.718,pilot,5,2,lur,26.8,1,r5-s2-lur-26.8-a1,started,
+1797475261.315,pilot,5,2,lur,26.8,1,r5-s2-lur-26.8-a1,finished,

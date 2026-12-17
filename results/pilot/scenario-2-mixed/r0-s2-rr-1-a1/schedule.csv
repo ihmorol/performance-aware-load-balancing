@@ -1,0 +1,14 @@
+request_id,planned_offset_s,image_id,size_class
+r00000,0.112709,medium-00,medium
+r00001,0.347632,medium-03,medium
+r00002,0.829852,large-01,large
+r00003,0.915931,medium-01,medium
+r00004,2.192121,small-04,small
+r00005,4.227757,medium-02,medium
+r00006,5.106384,medium-03,medium
+r00007,5.703852,large-03,large
+r00008,5.926663,medium-03,medium
+r00009,6.811090,small-02,small
+r00010,7.457460,small-02,small
+r00011,7.631388,medium-03,medium
+r00012,7.804791,small-01,small

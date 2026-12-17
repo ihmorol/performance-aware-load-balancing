@@ -10,4 +10,4 @@ Each folder holds the raw output (CSV or logs, exactly as produced) and a short 
 
 Per `implementation/spec.md`, main runs go one folder per run inside these scenario folders. Pilot, calibration, and dry-run data get their own folders next to them, and the run ledger is one CSV in this folder.
 
-No measurements exist yet. The code for the pilot and the main runs is built (issues #2 to #7); the pilot on the cloud VMs comes next. Laptop runs go to `implementation/local/results`, never here.
+The pilot ran on the team PC testbed on 2026-12-17. Its data are in `pilot/`, the step logs in `pilot/step-logs-2026-12-17/`, and the report, with the folders that were thrown out and why, in `notes/pilot-2026-12-17.md`. `ledger.csv` also holds the hardware check runs of 2026-12-16. No main runs exist yet. Laptop runs go to `implementation/local/results`, never here.

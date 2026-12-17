@@ -18,9 +18,15 @@ bundle=$HOME/plb.bundle
 [ -f "$bundle" ] || { echo "$bundle is missing; make it on Windows with git bundle (setup/pc.md)" >&2; exit 1; }
 names=(plb-gen plb-disp plb-w1 plb-w2)
 declare -A ip=([plb-gen]=10.128.0.10 [plb-disp]=10.128.0.20 [plb-w1]=10.128.0.21 [plb-w2]=10.128.0.22)
-# One vCPU each. ponytail: the VM's own daemons (lxd, snapd) share these four;
-# give the VM a fifth vCPU and move system.slice onto it if they show up as noise.
-declare -A cpus=([plb-gen]=0-0 [plb-disp]=1-1 [plb-w1]=2-2 [plb-w2]=3-3)
+# One core each. Hyper-V shows the VM's 8 vCPUs as 4 cores with 2 threads (CPUs 0
+# and 1 are core 0, and so on), so each container gets the first thread of its own
+# core and the second thread stays idle. On 2026-12-16 the workers had the two threads
+# of one core, and each slowed the other about 2.2 times. ponytail: the VM's own
+# daemons (lxd, snapd) still run on any vCPU; move system.slice to the idle threads if
+# they show up as noise.
+declare -A cpus=([plb-gen]=0-0 [plb-disp]=2-2 [plb-w1]=4-4 [plb-w2]=6-6)
+cores=$(lscpu -p=CPU,CORE | awk -F, '$1 ~ /^[0246]$/ {print $2}' | sort -u | wc -l)
+[ "$cores" -eq 4 ] || { echo "CPUs 0, 2, 4 and 6 must be 4 different cores; launch the VM with --cpus 8 (setup/pc.md)" >&2; exit 1; }
 lxc() { sudo lxc "$@"; }
 
 # 1. LXD, with its bridge on the addresses the config expects.
@@ -36,13 +42,14 @@ if ! lxc network show lxdbr0 >/dev/null 2>&1; then
 fi
 [ -z "$proxy" ] || { lxc config set core.proxy_http "$proxy"; lxc config set core.proxy_https "$proxy"; }
 
-# 2. The four containers, each pinned to its own vCPU with a fixed address.
+# 2. The four containers, each pinned to its own core with a fixed address. The pin
+#    is set on every run, so running this again moves an older testbed's pins too.
 for name in "${names[@]}"; do
   if ! lxc info "$name" >/dev/null 2>&1; then
     lxc init ubuntu:24.04 "$name"
     lxc config device override "$name" eth0 ipv4.address="${ip[$name]}"
-    lxc config set "$name" limits.cpu="${cpus[$name]}"
   fi
+  lxc config set "$name" limits.cpu="${cpus[$name]}"
   lxc info "$name" | grep -q '^Status: RUNNING' || lxc start "$name"
 done
 for name in "${names[@]}"; do lxc exec "$name" -- cloud-init status --wait >/dev/null; done

@@ -1,0 +1,19 @@
+sent 1621 requests to http://10.128.0.20:8100/process: {'success': 1608, 'rejected': 13}
+sent 1573 requests to http://10.128.0.20:8100/process: {'success': 1566, 'rejected': 7}
+sent 1616 requests to http://10.128.0.20:8100/process: {'success': 1610, 'rejected': 6}
+sent 1608 requests to http://10.128.0.20:8100/process: {'success': 1577, 'rejected': 31}
+sent 1614 requests to http://10.128.0.20:8100/process: {'success': 1600, 'rejected': 14}
+### Pilot step `spread`, 2026-12-17
+
+Backend `ssh`, config `cloud.toml`, generator host `plb-gen`, data in `/home/plb/plb/results/pilot/spread-20261217-023457`.
+
+| Round | p95 ms | Successes |
+|---|---|---|
+| 1 | 273.8 | 1369 |
+| 2 | 243.7 | 1302 |
+| 3 | 238.2 | 1352 |
+| 4 | 281.6 | 1319 |
+| 5 | 244.9 | 1343 |
+
+Lowest 238.2 ms, median 244.9 ms, highest 281.6 ms. Scenario 2, rule `lur`, 26.8 per s.
+EXIT=0

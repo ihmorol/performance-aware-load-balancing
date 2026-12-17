@@ -1,0 +1,9 @@
+== send-accuracy: send-accuracy --scenario 1 --rate 55
+send-accuracy EXIT=0
+== bottleneck: bottleneck --scenario 1 --rule feedback --rate 55
+bottleneck EXIT=0
+== estimates: estimates --scenario 2 --rate 26.8 --run-length 120
+estimates EXIT=0
+== spread: spread --scenario 2 --rate 26.8 --run-length 60
+spread EXIT=0
+CHAIN-DONE

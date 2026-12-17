@@ -1,0 +1,12 @@
+sent 93 requests to http://10.128.0.20:8100/process: {'success': 93}
+### Pilot step `quota-check`, 2026-12-17
+
+Backend `ssh`, config `cloud.toml`, generator host `plb-gen`, data in `/home/plb/plb/results/pilot/quota-check-20261217-020846/pilot/scenario-3-degraded-worker/r0-s3-rr-3-a1`.
+
+| Worker | Quota | Period | nr_throttled change | throttled_usec change |
+|---|---|---|---|---|
+| w1 | none | none | 0 | 0 |
+| w2 | 50% | 100 ms | 12 | 559915 |
+
+nr_throttled rose by 12 on w2 during a scenario 3 run at 3 per s: the quota is active.
+EXIT=0

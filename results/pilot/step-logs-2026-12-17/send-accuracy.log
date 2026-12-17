@@ -1,0 +1,13 @@
+sent 1607 requests to http://10.128.0.20:8100/process: {'success': 1561, 'rejected': 46}
+sent 1607 requests to http://10.128.0.20:8100/process: {'success': 1558, 'rejected': 49}
+### Pilot step `send-accuracy`, 2026-12-17
+
+Backend `ssh`, config `cloud.toml`, generator host `plb-gen`, data in `/home/plb/plb/results/pilot/send-accuracy-20261217-023035`.
+
+| Spin-wait | Requests | Median lag ms | p95 lag ms | Highest lag ms | p95 response ms |
+|---|---|---|---|---|---|
+| off | 1607 | 0.7 | 1.6 | 20.9 | 157.1 |
+| on | 1607 | 0.0 | 0.0 | 16.6 | 191.7 |
+
+Send lag is the actual minus the planned send time on generator host `plb-gen`. Scenario 1, rule `rr`, 55 per s. Spin-wait busy-waits up to 20 ms before each send, which can delay reading replies; compare the p95 response times before turning it on.
+EXIT=0

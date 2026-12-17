@@ -1,0 +1,15 @@
+sent 1607 requests to http://10.128.0.20:8100/process: {'success': 1554, 'rejected': 53}
+### Pilot step `bottleneck`, 2026-12-17
+
+Backend `ssh`, config `cloud.toml`, generator host `plb-gen`, data in `/home/plb/plb/results/pilot/bottleneck-20261217-023201/pilot/scenario-1-uniform/r0-s1-feedback-55-a1`.
+
+Planned 54.08 per s, achieved 54.08 per s, rate flag not set.
+
+| Machine | CPU measure | Mean % | Highest % | Below the limit | Mean steal % | Highest steal % |
+|---|---|---|---|---|---|---|
+| generator host plb-gen | cpu_total_percent | 15.3 | 77.0 | yes | 0.0 | 0.0 |
+| dispatcher machine | cpu_total_percent | 15.3 | 46.5 | yes | 0.0 | 0.0 |
+| dispatcher process | cpu_process_percent | 14.6 | 21.0 | yes | 0.0 | 0.0 |
+
+Limit `monitoring.bottleneck_cpu_percent` = 80.0. Scenario 1, rule `feedback`. Process CPU is a percent of one CPU. Steal is the machine's CPU time the cloud host gave to other tenants; psutil counts it as busy CPU, so high steal makes CPU read high.
+EXIT=0

@@ -10,7 +10,7 @@ Steps 1 to 6 ran on 2026-12-16, and the smoke test in step 7 passed for all thre
 
 | Item | Value on 2026-12-16 | What it means |
 |---|---|---|
-| CPU | AMD Ryzen 5 5600G, 6 cores, 12 threads, idle at 1 to 2% | The VM takes 4 of the 12 threads. |
+| CPU | AMD Ryzen 5 5600G, 6 cores, 12 threads, idle at 1 to 2% | The VM takes 8 of the 12 threads, which Hyper-V gives it as 4 whole cores. |
 | RAM | 13.9 GB, 4.1 GB free in one check and 5.9 GB in another. The Claude app used 3.6 GB, Chrome 1.9 GB. | The VM takes about 3 GB. |
 | Pagefile | 20 GB on E: | Windows can page instead of failing when RAM runs short. |
 | C: | 12.4 GB free of 311.6 GB | Too little for Multipass's default storage on C:. |
@@ -23,7 +23,7 @@ Steps 1 to 6 ran on 2026-12-16, and the smoke test in step 7 passed for all thre
 
 ## Is it safe, and can we keep using the PC
 
-The PC won't hang from this. The VM can use at most 4 of the 12 threads, so the other 8 stay free for Windows. If RAM runs short, Windows pages to the 20 GB pagefile on E:, which slows things down but doesn't crash them. A VM that can't get its 3 GB at start just fails to start.
+The PC won't hang from this. The VM can use at most 4 of the 6 cores, and the containers keep only one thread of each busy, so 2 cores stay free for Windows. If RAM runs short, Windows pages to the 20 GB pagefile on E:, which slows things down but doesn't crash them. A VM that can't get its 3 GB at start just fails to start.
 
 Light use is fine: a browser, documents, this app. Before the VM starts, aim for about 4 GB free (Task Manager, Memory). Closing Chrome tabs is the quickest way to get there.
 
@@ -39,8 +39,8 @@ Three things have to be dealt with first, or a run can be lost:
 
 The owner records this in `notes/decisions.md` before the pilot, as a row that replaces the 2026-11-23 move to cloud VMs. The values the pilot sets are valid only on this setup, so the main runs have to stay here too.
 
-- The four machines are LXD system containers in one Multipass VM (4 vCPUs, 3 GB RAM) on one Windows 11 PC, each pinned to one vCPU. They aren't separate VMs, and they share the VM's 3 GB in place of the frozen 1 GB and 2 GB.
-- Both workers have the same CPU model by construction. Each container is pinned to one vCPU, and the version record (`versions-plb-*.txt`) shows 1, while each run's metadata shows 4 for each worker, because `lscpu` in the pre-flight check sees the whole VM. Whichever figure the paper uses, it should name where it comes from.
+- The four machines are LXD system containers in one Multipass VM (8 vCPUs as 4 cores with 2 threads each, 3 GB RAM) on one Windows 11 PC, each pinned to the first thread of its own core, with the second thread idle. When the two workers had the two threads of one core (the 2026-12-16 setup), each slowed the other about 2.2 times. They aren't separate VMs, and they share the VM's 3 GB in place of the frozen 1 GB and 2 GB.
+- Both workers have the same CPU model by construction. Each container is pinned to one vCPU, and the version record (`versions-plb-*.txt`) shows 1, while each run's metadata shows 8 for each worker, because `lscpu` in the pre-flight check sees the whole VM. Whichever figure the paper uses, it should name where it comes from.
 - The version record writes "unknown" for provider, machine type, and zone, since neither metadata service answers here.
 - The test network is closed: during runs the containers reach only each other, so no outside traffic or package update can land in a run.
 - Windows and other programs share the CPU with the VM. That goes in the limitations section next to the shared public cloud line it replaces.
@@ -82,7 +82,7 @@ powercfg /change standby-timeout-ac 0
 From the repository folder. `multipass transfer` reads `C:` in a full Windows path as an instance name, so the bundle is written to the current folder.
 
 ```powershell
-multipass launch 24.04 --name plb-host --cpus 4 --memory 3G --disk 20G
+multipass launch 24.04 --name plb-host --cpus 8 --memory 3G --disk 20G
 git bundle create plb.bundle HEAD
 multipass transfer implementation\setup\pc-lxd.sh plb-host:/home/ubuntu/pc-lxd.sh
 multipass transfer plb.bundle plb-host:/home/ubuntu/plb.bundle
@@ -135,9 +135,13 @@ Run the steps of `experiments.pilot` with `--backend ssh --config config/cloud.t
 Copy results out to Windows after each session, with the VM address from `multipass list` and the key from step 5:
 
 ```powershell
-multipass exec plb-host -- bash -c "sudo rm -rf ~/results && sudo lxc file pull -r plb-gen/home/plb/plb/results ~/"
-scp -r -i $HOME\.ssh\plb-vm ubuntu@<vm address>:/home/ubuntu/results .\results-from-pc
+multipass exec plb-host -- bash -c "sudo rm -rf ~/results && sudo lxc file pull -r plb-gen/home/plb/plb/results ~/ && sudo chown -R ubuntu: ~/results && tar czf ~/results.tgz -C ~/results ."
+mkdir .\results-from-pc
+scp -o BatchMode=yes -o StrictHostKeyChecking=accept-new -i $HOME\.ssh\plb-vm ubuntu@<vm address>:/home/ubuntu/results.tgz .\results-from-pc\
+tar -xzf .\results-from-pc\results.tgz -C .\results-from-pc
 ```
+
+The VM can get a new address when it restarts. Without `StrictHostKeyChecking=accept-new`, `scp` then waits at a "continue connecting?" prompt that you never see, and `BatchMode=yes` makes it fail instead of hanging. On 2026-12-17 this prompt held a copy for 14 hours.
 
 Don't use `multipass transfer` for this. The files it writes on Windows give your account no right to delete them, so only an administrator can remove or move them later. Files from `scp` are yours.
 

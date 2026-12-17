@@ -1,0 +1,9 @@
+run_id,request_id,image_id,size_class,planned_offset_s,actual_offset_s,send_lag_ms,status,outcome,response_ms,chosen_worker,processing_ms,output_bytes
+r0-s1-rr-1-a1,r00000,medium-02,medium,0.026554,0.027501,0.947,200,success,59.398,w1,31.862,57637
+r0-s1-rr-1-a1,r00001,medium-04,medium,0.521772,0.522554,0.782,200,success,40.848,w2,32.434,57551
+r0-s1-rr-1-a1,r00002,medium-01,medium,3.785903,3.789984,4.081,200,success,42.694,w1,31.748,60420
+r0-s1-rr-1-a1,r00003,medium-01,medium,7.102743,7.107007,4.264,200,success,45.628,w2,32.729,60420
+r0-s1-rr-1-a1,r00004,medium-01,medium,7.692289,7.693048,0.760,200,success,41.268,w1,32.921,60420
+r0-s1-rr-1-a1,r00005,medium-03,medium,7.880803,7.881834,1.031,200,success,39.896,w2,32.028,54379
+r0-s1-rr-1-a1,r00006,medium-03,medium,8.374833,8.376320,1.488,200,success,40.446,w1,31.749,54379
+r0-s1-rr-1-a1,r00007,medium-04,medium,8.571445,8.572598,1.152,200,success,39.557,w2,31.628,57551

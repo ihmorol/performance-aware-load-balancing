@@ -1,0 +1,15 @@
+run_id,rule,scenario,rate,request_id,image_id,size_class,probe,warmup,chosen_worker,unfinished_w1,unfinished_w2,estimate_w1_ms,estimate_w2_ms,select_ns,worker_processing_ms,worker_status,outcome,dispatcher_ms
+r0-s1-rr-1-a1,rr,1,1.0,warmup-w1-0,medium-00,medium,0,1,w1,0,0,,,,67.085,200,success,87.818
+r0-s1-rr-1-a1,rr,1,1.0,warmup-w1-1,medium-00,medium,0,1,w1,0,0,67.085,,,47.277,200,success,51.367
+r0-s1-rr-1-a1,rr,1,1.0,warmup-w1-2,medium-00,medium,0,1,w1,0,0,63.123,,,39.154,200,success,42.637
+r0-s1-rr-1-a1,rr,1,1.0,warmup-w2-0,medium-00,medium,0,1,w2,0,0,58.330,,,59.620,200,success,66.582
+r0-s1-rr-1-a1,rr,1,1.0,warmup-w2-1,medium-00,medium,0,1,w2,0,0,58.330,59.620,,45.491,200,success,49.628
+r0-s1-rr-1-a1,rr,1,1.0,warmup-w2-2,medium-00,medium,0,1,w2,0,0,58.330,56.794,,32.336,200,success,35.808
+r0-s1-rr-1-a1,rr,1,1.0,r00000,medium-02,medium,0,0,w1,0,0,58.330,51.903,15860,31.862,200,success,35.209
+r0-s1-rr-1-a1,rr,1,1.0,r00001,medium-04,medium,0,0,w2,0,0,53.036,51.903,13476,32.434,200,success,36.313
+r0-s1-rr-1-a1,rr,1,1.0,r00002,medium-01,medium,0,0,w1,0,0,53.036,48.009,11041,31.748,200,success,35.029
+r0-s1-rr-1-a1,rr,1,1.0,r00003,medium-01,medium,0,0,w2,0,0,48.778,48.009,14558,32.729,200,success,37.539
+r0-s1-rr-1-a1,rr,1,1.0,r00004,medium-01,medium,0,0,w1,0,0,48.778,44.953,10891,32.921,200,success,36.603
+r0-s1-rr-1-a1,rr,1,1.0,r00005,medium-03,medium,0,0,w2,0,0,45.607,44.953,11552,32.028,200,success,35.346
+r0-s1-rr-1-a1,rr,1,1.0,r00006,medium-03,medium,0,0,w1,0,0,45.607,42.368,12093,31.749,200,success,35.176
+r0-s1-rr-1-a1,rr,1,1.0,r00007,medium-04,medium,0,0,w2,0,0,42.835,42.368,11101,31.628,200,success,35.078

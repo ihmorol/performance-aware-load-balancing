@@ -1,0 +1,12 @@
+run_id,request_id,image_id,size_class,planned_offset_s,actual_offset_s,send_lag_ms,status,outcome,response_ms,chosen_worker,processing_ms,output_bytes
+r0-s3-rr-1-a2,r00000,small-00,small,0.939758,0.941248,1.490,200,success,30.261,w1,5.191,13342
+r0-s3-rr-1-a2,r00001,medium-02,medium,1.684429,1.685873,1.444,200,success,42.596,w2,33.323,57637
+r0-s3-rr-1-a2,r00002,medium-02,medium,2.384372,2.385846,1.474,200,success,40.453,w1,31.892,57637
+r0-s3-rr-1-a2,r00003,medium-03,medium,2.482949,2.485026,2.077,200,success,40.438,w2,31.682,54379
+r0-s3-rr-1-a2,r00004,medium-00,medium,3.482525,3.484498,1.973,200,success,49.659,w1,39.340,63671
+r0-s3-rr-1-a2,r00005,medium-00,medium,3.508351,3.509143,0.792,200,success,49.310,w2,37.288,63671
+r0-s3-rr-1-a2,r00006,medium-01,medium,5.660128,5.663969,3.841,200,success,43.144,w1,31.790,60420
+r0-s3-rr-1-a2,r00007,large-02,large,6.625685,6.627340,1.655,200,success,280.728,w2,263.067,227212
+r0-s3-rr-1-a2,r00008,small-00,small,7.246970,7.247865,0.895,200,success,11.041,w1,5.091,13342
+r0-s3-rr-1-a2,r00009,small-01,small,7.734524,7.736611,2.087,200,success,13.209,w2,5.032,9805
+r0-s3-rr-1-a2,r00010,medium-01,medium,9.772034,9.774880,2.846,200,success,42.220,w1,31.714,60420

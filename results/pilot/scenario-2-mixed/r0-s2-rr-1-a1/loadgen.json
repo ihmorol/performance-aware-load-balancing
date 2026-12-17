@@ -1,0 +1,13 @@
+{
+  "run_id": "r0-s2-rr-1-a1",
+  "rule": "rr",
+  "scenario": 2,
+  "rate": 1.0,
+  "round": 0,
+  "target": "http://10.128.0.20:8100/process",
+  "length_s": 10.0,
+  "dropped_window_s": 1.6666666666666667,
+  "achieved_rate_tolerance": 0.05,
+  "max_send_lag_ms": 200.0,
+  "schedule_seed": "1:2:1.0:0"
+}

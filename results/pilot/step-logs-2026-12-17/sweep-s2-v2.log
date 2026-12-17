@@ -1,0 +1,21 @@
+sent 318 requests to http://10.128.0.20:8100/process: {'success': 318}
+sent 608 requests to http://10.128.0.20:8100/process: {'success': 608}
+sent 925 requests to http://10.128.0.20:8100/process: {'success': 901, 'rejected': 24}
+sent 1116 requests to http://10.128.0.20:8100/process: {'success': 1052, 'rejected': 64}
+sent 1367 requests to http://10.128.0.20:8100/process: {'success': 1138, 'rejected': 229}
+sent 1443 requests to http://10.128.0.20:8100/process: {'success': 1183, 'rejected': 260}
+### Pilot step `sweep`, 2026-12-17
+
+Backend `ssh`, config `cloud.toml`, generator host `plb-gen`, data in `/home/plb/plb/results/pilot/sweep-20261217-022052`.
+
+| Offered per s | Achieved per s | p95 ms | Rejected | Expired | Timed out | Errors |
+|---|---|---|---|---|---|---|
+| 11.2 | 10.48 | 169.7 | 0 | 0 | 0 | 0 |
+| 22.3 | 20.32 | 174.9 | 0 | 0 | 0 | 0 |
+| 31.2 | 31.40 | 335.5 | 24 | 0 | 0 | 0 |
+| 37.9 | 37.28 | 321.0 | 48 | 0 | 0 | 0 |
+| 44.6 | 45.92 | 399.1 | 204 | 0 | 0 | 0 |
+| 49.1 | 47.44 | 414.8 | 217 | 0 | 0 | 0 |
+
+Scenario 2, rule `lur`, one run per rate.
+EXIT=0
