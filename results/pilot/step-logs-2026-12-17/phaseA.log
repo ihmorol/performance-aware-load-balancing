@@ -1,0 +1,7 @@
+== quota-check: quota-check
+quota-check EXIT=0
+== images-w2-quota: images --worker w2 --quota
+images-w2-quota EXIT=0
+== calibrate: calibrate --duration 60
+calibrate EXIT=0
+CHAIN-DONE

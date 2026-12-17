@@ -1,0 +1,63 @@
+{
+  "run_id": "r4-s2-lur-26.8-a1",
+  "rule": "lur",
+  "scenario": 2,
+  "round": 4,
+  "measured": 1338,
+  "successes": 1319,
+  "mean_ms": 89.9396353297953,
+  "p95_ms": 281.598,
+  "p95_all_ms": 302.7,
+  "p95_by_class_ms": {
+    "small": 178.205,
+    "medium": 245.578,
+    "large": 363.618
+  },
+  "throughput": 26.38,
+  "offered_rate": 26.8,
+  "failures": {
+    "rejected": 19,
+    "expired": 0,
+    "timeout": 0,
+    "error": 0
+  },
+  "planned_rate": 26.76,
+  "achieved_rate": 26.76,
+  "rate_flag": false,
+  "max_send_lag_ms": 5.866,
+  "lag_flag": false,
+  "mean_select_ns": 9914.277279521673,
+  "probe_count": 0,
+  "dispatcher_cpu_s": 5.351229096,
+  "throttling": {
+    "w1": {
+      "nr_periods": 0,
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    "w2": {
+      "nr_periods": 0,
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    }
+  },
+  "steal": {
+    "dispatcher": {
+      "mean": 0.0,
+      "max": 0.0
+    },
+    "host": {
+      "mean": 0.0,
+      "max": 0.0
+    },
+    "w1": {
+      "mean": 0.0,
+      "max": 0.0
+    },
+    "w2": {
+      "mean": 0.0,
+      "max": 0.0
+    }
+  },
+  "steal_flag": false
+}

@@ -1,0 +1,7 @@
+== sweep-s1: sweep --scenario 1 --rule lur --rates 15.0 29.9 41.8 50.8 59.8 65.8
+sweep-s1 EXIT=0
+== sweep-s2: sweep --scenario 2 --rule lur --rates 11.2 22.5 31.5 38.2 45.0 49.4
+sweep-s2 EXIT=0
+== sweep-s3: sweep --scenario 3 --rule lur --rates 8.2 16.5 23.1 28.0 33.0 36.2
+sweep-s3 EXIT=0
+CHAIN-DONE

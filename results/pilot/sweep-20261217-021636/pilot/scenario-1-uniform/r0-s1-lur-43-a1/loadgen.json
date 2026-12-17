@@ -1,0 +1,13 @@
+{
+  "run_id": "r0-s1-lur-43-a1",
+  "rule": "lur",
+  "scenario": 1,
+  "rate": 43.0,
+  "round": 0,
+  "target": "http://10.128.0.20:8100/process",
+  "length_s": 30.0,
+  "dropped_window_s": 5.0,
+  "achieved_rate_tolerance": 0.05,
+  "max_send_lag_ms": 200.0,
+  "schedule_seed": "1:1:43.0:0"
+}

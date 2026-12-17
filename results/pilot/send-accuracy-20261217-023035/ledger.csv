@@ -1,0 +1,5 @@
+timestamp_unix_s,stage,round,scenario,rule,rate,attempt,run_id,status,reason
+1797474635.229,pilot,0,1,rr,55.0,1,r0-s1-rr-55-a1,started,
+1797474678.651,pilot,0,1,rr,55.0,1,r0-s1-rr-55-a1,finished,
+1797474678.670,pilot,0,1,rr,55.0,2,r0-s1-rr-55-a2,started,
+1797474721.145,pilot,0,1,rr,55.0,2,r0-s1-rr-55-a2,finished,

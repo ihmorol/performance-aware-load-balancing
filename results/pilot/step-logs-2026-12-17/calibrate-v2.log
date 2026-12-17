@@ -1,0 +1,12 @@
+### Pilot step `calibrate`, 2026-12-17
+
+Backend `ssh`, config `cloud.toml`, generator host `plb-gen`, data in `/home/plb/plb/results/pilot/calibrate-20261217-020943`.
+
+| Scenario | w1 per s | w2 per s | Weights w1:w2 | Capacity per s | w2 quota |
+|---|---|---|---|---|---|
+| 1 | 30.67 | 30.70 | 1:1 | 61.37 | cleared |
+| 2 | 22.90 | 21.71 | 1:1 | 44.61 | cleared |
+| 3 | 22.40 | 10.86 | 2:1 | 33.27 | {"cpu_percent": 50.0, "period_ms": 100} |
+
+Each worker ran 60 s with two requests always in flight. Weights are the smallest integer ratio within 0.02 of each worker's share of the throughput, with a sum of at most 10. Capacity is the sum of both throughputs.
+EXIT=0

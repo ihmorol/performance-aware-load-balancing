@@ -1,0 +1,18 @@
+### Pilot step `images`, 2026-12-17
+
+Backend `ssh`, config `cloud.toml`, generator host `plb-gen`, data in `/home/plb/plb/results/pilot/images-20261217-020839`.
+
+| Proposed class | Images | Median of medians ms | Lowest to highest ms |
+|---|---|---|---|
+| small | small-03, small-04, small-02, small-01, small-00 | 4.9 | 4.9 to 5.0 |
+| medium | medium-02, medium-03, medium-04, medium-01, medium-00 | 31.1 | 31.0 to 32.0 |
+| large | large-01, large-00, large-03, large-02, large-04 | 124.0 | 123.8 to 124.8 |
+
+| Current class | Requests | Median ms | p95 ms |
+|---|---|---|---|
+| small | 25 | 4.9 | 5.9 |
+| medium | 25 | 31.3 | 37.5 |
+| large | 25 | 124.1 | 142.2 |
+
+Each image was processed alone on w1, 5 times, quota on w2: none. Proposed classes split at the two largest gaps between the sorted medians.
+EXIT=0

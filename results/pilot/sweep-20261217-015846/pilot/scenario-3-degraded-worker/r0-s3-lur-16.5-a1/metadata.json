@@ -1,0 +1,73 @@
+{
+  "run_id": "r0-s3-lur-16.5-a1",
+  "stage": "pilot",
+  "backend": "ssh",
+  "round": 0,
+  "scenario": 3,
+  "rule": "lur",
+  "rate": 16.5,
+  "attempt": 1,
+  "commit": "e88556b151dfbf222580ae5c4b6cd54ebdc4cc3b",
+  "config_hash": "62efd9e9879a8527b2bfd75a62d6b1d80d712f42e4b9df3b6f96af7723534be6",
+  "seeds": {
+    "image_set": 1,
+    "schedule": 1,
+    "round_order": 1
+  },
+  "run_length_s": 30.0,
+  "workers": {
+    "w1": {
+      "cpu_model": "AMD Ryzen 5 5600G with Radeon Graphics",
+      "vcpus": 4
+    },
+    "w2": {
+      "cpu_model": "AMD Ryzen 5 5600G with Radeon Graphics",
+      "vcpus": 4
+    }
+  },
+  "quota": {
+    "w1": "cleared",
+    "w2": {
+      "cpu_percent": 50.0,
+      "period_ms": 100
+    }
+  },
+  "cpu_stat": {
+    "w1": {
+      "before": {
+        "nr_periods": 0,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "after": {
+        "nr_periods": 0,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "w2": {
+      "before": {
+        "nr_periods": 17,
+        "nr_throttled": 7,
+        "throttled_usec": 327491
+      },
+      "after": {
+        "nr_periods": 319,
+        "nr_throttled": 85,
+        "throttled_usec": 2216884
+      }
+    }
+  },
+  "dispatcher_cpu_s": {
+    "start": 0.415555983,
+    "end": 2.133684947
+  },
+  "steal_flag_percent": 5.0,
+  "step_s": {
+    "quota": 1.596,
+    "restart": 4.201,
+    "before": 2.208,
+    "load": 31.558,
+    "after": 2.832
+  }
+}
