@@ -135,9 +135,13 @@ Run the steps of `experiments.pilot` with `--backend ssh --config config/cloud.t
 Copy results out to Windows after each session, with the VM address from `multipass list` and the key from step 5:
 
 ```powershell
-multipass exec plb-host -- bash -c "sudo rm -rf ~/results && sudo lxc file pull -r plb-gen/home/plb/plb/results ~/"
-scp -r -i $HOME\.ssh\plb-vm ubuntu@<vm address>:/home/ubuntu/results .\results-from-pc
+multipass exec plb-host -- bash -c "sudo rm -rf ~/results && sudo lxc file pull -r plb-gen/home/plb/plb/results ~/ && sudo chown -R ubuntu: ~/results && tar czf ~/results.tgz -C ~/results ."
+mkdir .\results-from-pc
+scp -o BatchMode=yes -o StrictHostKeyChecking=accept-new -i $HOME\.ssh\plb-vm ubuntu@<vm address>:/home/ubuntu/results.tgz .\results-from-pc\
+tar -xzf .\results-from-pc\results.tgz -C .\results-from-pc
 ```
+
+The VM can get a new address when it restarts. Without `StrictHostKeyChecking=accept-new`, `scp` then waits at a "continue connecting?" prompt that you never see, and `BatchMode=yes` makes it fail instead of hanging. On 2026-12-17 this prompt held a copy for 14 hours.
 
 Don't use `multipass transfer` for this. The files it writes on Windows give your account no right to delete them, so only an administrator can remove or move them later. Files from `scp` are yours.
 
