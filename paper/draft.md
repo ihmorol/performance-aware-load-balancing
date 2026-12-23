@@ -131,7 +131,11 @@ Four rules, three scenarios, and three rates give 36 conditions. Each of five ro
 
 A worker holds at most 32 waiting requests and refuses more with an error at once. Pilot runs without that limit set the number: round-robin with the slowed worker built a queue of 23 at 50% of capacity and 43 at 60%. The dispatcher gives up on a request after 10 s.
 
-We fixed every setting before the first main run. A run could be thrown out only for a wrong setup or an interrupted machine, never because of its result.
+We fixed every setting before the first main run. At first, a run could be thrown out only for a wrong setup or an interrupted machine, never because of its result.
+
+We changed that rule once, after 72 runs. Other programs on the PC had started to use much of the processor, and late sends rose from at most 59 ms to more than 2 s. We then decided to throw out and repeat every run made while the PC was busy. The time of the run decides, whatever its result, and we made the change before looking at any response time from the affected runs. After the first repeats we also found that our check for a quiet PC read the wrong Windows counter, so 6 repeats had to be repeated again. In all, 18 runs were thrown out: 10 first attempts and 6 repeats in round 2, and 2 runs in round 3. [Update the count after the last run.] Their files are kept, and Section 5.6 says whether any verdict changes when the first attempts are used.
+
+From the final restart in round 2 onward, the runs started only after Windows had stayed under 25% of the processor for 10 minutes, and its load was logged every minute. The load was not measured during the 62 earlier runs that we kept. One of them sent a request 59 ms late, above our 50 ms limit for flagging a run. Flagged runs stay in the results.
 
 ### 5.5 Metrics and comparison rule
 
@@ -155,7 +159,7 @@ For each condition we report the median of the five runs with their minimum and 
 
 ## 6. Challenges and limitations
 
-- The four machines are containers in one virtual machine on one PC. They share its memory, and Windows and other programs share the processor with them. Shuffled rounds spread such disturbance over all rules but do not remove it.
+- The four machines are containers in one virtual machine on one PC. They share its memory, and Windows and other programs share the processor with them. Shuffled rounds spread such disturbance over all rules but do not remove it. It was strong enough to make us repeat runs under a rule changed during the experiment, and for the first 62 kept runs we know the send times but not the load of the PC (Section 5.4).
 - There are two workers and one dispatcher. Nothing here shows how the rules behave in a cluster or with several dispatchers.
 - The slowed worker stays slow for the whole run, so we test unequal speed and not a sudden change.
 - A CPU quota pauses a worker in bursts and does not stand for every kind of slow machine.
