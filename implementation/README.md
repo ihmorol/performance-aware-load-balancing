@@ -11,7 +11,7 @@ The build follows [spec.md](spec.md) and the order in [ORCHESTRATION.md](ORCHEST
 - `dispatcher/`: routing rules and the forwarding path. Built.
 - `experiments/`: the load generator, the sampler, the version record, and the orchestrator with its local and SSH backends, and the pilot tools are built. The per-run summary lives in `plb.summary`.
 - `setup/`: the VM setup guide, the team PC testbed (`pc.md`, `pc-lxd.sh`, `pc-proxy.py`), systemd units, the sudo rule, the provision and deploy scripts, and the version record of the four containers (`versions-plb-*.txt`). Run on the team PC on 2026-12-16.
-- `config/dev.toml`: development values for localhost. `config/cloud.toml` has the same values with the four machines' addresses, the `[ssh]` section, and a development quota for the scenario 3 smoke test. Neither holds pilot results.
+- `config/dev.toml`: development values for localhost. `config/cloud.toml` is the pilot config: the same values with the four machines' addresses, the `[ssh]` section, and a development quota. `config/main.toml` holds the frozen values of the main runs; the reason for each is in `notes/freeze-2026-12-23.md`.
 - `tests/`: the test suite.
 - The code explained in plain words, with one real request traced through the logs: `notes/project-explained/3-code.md` at the repository root.
 
