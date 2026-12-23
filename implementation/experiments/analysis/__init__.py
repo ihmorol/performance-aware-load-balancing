@@ -33,18 +33,23 @@ CLEAR, NO_CLEAR, UNKNOWN = "clear", "no clear difference", "unknown"
 RUNS_PER_CONDITION = 5
 
 
-def select_runs(ledger_rows: list[dict], stage: str) -> list[dict]:
+def select_runs(ledger_rows: list[dict], stage: str, first_attempts: bool = False) -> list[dict]:
     """The run that finished for each round and condition of a stage, leaving out thrown-out runs.
 
     Two finished runs of one round and condition raise ValueError: picking one
     would hide the other, so a person throws one out, with the reason.
+
+    first_attempts is the check promised in notes/freeze-2026-12-23.md: it takes
+    the first finished attempt instead, whether or not it was thrown out.
     """
     # By stage too: pilot and main runs share the ledger and the run id pattern.
-    thrown_out = {(row["stage"], row["run_id"]) for row in ledger_rows if row["status"] == "thrown_out"}
+    thrown_out = {(row["stage"], row["run_id"]) for row in ledger_rows if row["status"] == "thrown_out" and not first_attempts}
     chosen = {}
     for row in ledger_rows:
         if row["stage"] == stage and row["status"] == "finished" and (stage, row["run_id"]) not in thrown_out:
             key = (int(row["round"]), int(row["scenario"]), float(row["rate"]), row["rule"])
+            if key in chosen and first_attempts:
+                continue
             if key in chosen:
                 raise ValueError(f"round {key[0]}, scenario {key[1]}, {key[2]:g} per s, {key[3]} has two finished "
                                  f"runs, {chosen[key]} and {row['run_id']}; throw one out with "
@@ -100,10 +105,10 @@ def run_metrics(folder: Path) -> dict:
     }
 
 
-def load_runs(results: Path, stage: str) -> tuple[list[dict], list[str]]:
+def load_runs(results: Path, stage: str, first_attempts: bool = False) -> tuple[list[dict], list[str]]:
     """Every chosen run with its metrics, and a note for each run whose files are missing."""
     runs, missing = [], []
-    for run in select_runs(_read_csv(results / "ledger.csv"), stage):
+    for run in select_runs(_read_csv(results / "ledger.csv"), stage, first_attempts):
         folder = stage_dir(results, stage) / SCENARIO_FOLDERS[run["scenario"]] / run["run_id"]
         try:
             runs.append({**run, **run_metrics(folder)})

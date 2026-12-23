@@ -1,4 +1,4 @@
-"""python -m experiments.analysis --results ../results --config <config the runs used> [--stage main] [--out <dir>]
+"""python -m experiments.analysis --results ../results --config <config the runs used> [--stage main] [--out <dir>] [--first-attempts]
 
 Writes runs.csv, conditions.csv, comparisons.csv, overhead.csv, the figures,
 and report.md into --out (default: <results>/analysis). Reads only the ledger
@@ -106,6 +106,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--stage", default="main", choices=("main", "pilot"))
     parser.add_argument("--config", required=True, help="the config TOML file the runs used")
     parser.add_argument("--out", help="output folder; <results>/analysis by default")
+    parser.add_argument("--first-attempts", action="store_true",
+                        help="a check, not the result: use each run's first finished attempt, even if it was thrown out")
     args = parser.parse_args(argv)
     try:
         config = load_config(args.config, check_git=False)
@@ -117,12 +119,12 @@ def main(argv: list[str] | None = None) -> None:
     if unset:
         parser.error(f"the analysis takes the planned rates from the config; unset: {', '.join(unset)}")
     results = (IMPLEMENTATION / args.results).resolve()
-    out = Path(args.out).resolve() if args.out else results / "analysis"
+    out = Path(args.out).resolve() if args.out else results / ("analysis-first-attempts" if args.first_attempts else "analysis")
     if not (results / "ledger.csv").exists():
         parser.error(f"no ledger.csv in {results}")
 
     try:
-        runs, missing = load_runs(results, args.stage)
+        runs, missing = load_runs(results, args.stage, args.first_attempts)
     except ValueError as exc:
         parser.error(str(exc))
     if not runs:
@@ -149,8 +151,14 @@ def main(argv: list[str] | None = None) -> None:
         if any(run["scenario"] == scenario for run in runs):
             figures.append(f"p95-per-size-class-scenario-{scenario}.png")
             plots.p95_per_size_class(runs, scenario, out / figures[-1])
+    dropped = not_kept(read_ledger(results), args.stage)
+    if args.first_attempts:
+        problems = [*problems, "this is a check, not the result: it uses each run's first finished attempt, even if it was thrown out"]
+        used = {run["run_id"] for run in runs}
+        ids = dict.fromkeys(row["run_id"] for row in read_ledger(results) if row["stage"] == args.stage)
+        dropped = [f"{run_id}: not the first finished attempt" for run_id in ids if run_id not in used]
     (out / "report.md").write_text(report(args.stage, results, runs, missing, condition_rows, comparison_rows,
-                                          verdicts, overhead_rows, figures, not_kept(read_ledger(results), args.stage),
+                                          verdicts, overhead_rows, figures, dropped,
                                           problems), encoding="utf-8")
     for v in verdicts:
         print(f"{v['hypothesis']}: {v['verdict']} ({v['detail']})")

@@ -65,6 +65,22 @@ def test_two_finished_runs_of_one_round_and_condition_are_an_error_not_a_silent_
     assert [run["run_id"] for run in kept] == ["r1-s2-lur-2-a2"]
 
 
+def test_the_first_attempts_check_uses_thrown_out_runs_and_skips_their_repeats_and_cut_off_attempts():
+    rows = ledger(
+        ("main", "1", "2", "lur", "2.0", "1", "r1-s2-lur-2-a1", "finished"),
+        ("main", "1", "2", "lur", "2.0", "1", "r1-s2-lur-2-a1", "thrown_out"),
+        ("main", "1", "2", "lur", "2.0", "2", "r1-s2-lur-2-a2", "finished"),
+        ("main", "1", "2", "lur", "2.0", "2", "r1-s2-lur-2-a2", "thrown_out"),
+        ("main", "1", "2", "lur", "2.0", "3", "r1-s2-lur-2-a3", "finished"),
+        ("main", "1", "2", "rr", "2.0", "1", "r1-s2-rr-2-a1", "started"),
+        ("main", "1", "2", "rr", "2.0", "2", "r1-s2-rr-2-a2", "finished"),
+    )
+
+    assert [run["run_id"] for run in analysis.select_runs(rows, "main", first_attempts=True)] == [
+        "r1-s2-lur-2-a1", "r1-s2-rr-2-a2"]
+    assert [run["run_id"] for run in analysis.select_runs(rows, "main")] == ["r1-s2-lur-2-a3", "r1-s2-rr-2-a2"]
+
+
 def test_every_attempt_the_analysis_leaves_out_is_listed_with_why():
     rows = [dict(row, reason=reason) for row, reason in zip(ledger(
         ("main", "1", "2", "lur", "2.0", "1", "r1-s2-lur-2-a1", "started"),
@@ -322,6 +338,24 @@ def test_pilot_runs_from_mixed_configs_are_analysed_with_a_warning(tmp_path):
     assert "- Warning: the runs come from 2 config hashes" in text
     with open(tmp_path / "analysis" / "runs.csv", newline="", encoding="utf-8") as f:
         assert {row["config_hash"][:1] for row in csv.DictReader(f)} == {"0", config_hash(DEV_CONFIG)[:1]}
+
+
+def test_the_first_attempts_check_writes_its_own_folder_and_says_it_is_not_the_result(tmp_path):
+    write_run(tmp_path, "main", "r1-s1-rr-1-a1")
+    append_ledger(tmp_path, {"stage": "main", "round": 1, "scenario": 1, "rule": "rr", "rate": "1.0", "attempt": 1,
+                             "run_id": "r1-s1-rr-1-a1", "status": "thrown_out", "reason": "PC busy"})
+    write_run(tmp_path, "main", "r1-s1-rr-1-a2")
+    command = ["--results", str(tmp_path), "--stage", "main", "--config", str(DEV_CONFIG)]
+
+    analysis_main(command)
+    analysis_main([*command, "--first-attempts"])
+
+    for folder, used in (("analysis", "r1-s1-rr-1-a2"), ("analysis-first-attempts", "r1-s1-rr-1-a1")):
+        with open(tmp_path / folder / "runs.csv", newline="", encoding="utf-8") as f:
+            assert [row["run_id"] for row in csv.DictReader(f)] == [used]
+    text = (tmp_path / "analysis-first-attempts" / "report.md").read_text(encoding="utf-8")
+    assert "- Warning: this is a check, not the result" in text
+    assert "  - r1-s1-rr-1-a2: not the first finished attempt\n" in text
 
 
 def test_steal_flagged_runs_carry_their_largest_machine_mean_and_are_listed_in_the_report(tmp_path):
