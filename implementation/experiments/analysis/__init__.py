@@ -80,11 +80,24 @@ def _read_csv(path: Path) -> list[dict]:
         return list(csv.DictReader(f))
 
 
+def worker_metrics(dispatched: list[dict]) -> dict:
+    """How the rule split the work, and how fast worker 1 ran, from a run's dispatcher log without probes and warm-ups.
+
+    Worker 1 never has a quota, so its median time for medium images shows whether the PC slowed the run.
+    """
+    sent = [row for row in dispatched if row["probe"] == "0" and row["warmup"] == "0" and row["chosen_worker"]]
+    medium = [float(row["worker_processing_ms"]) for row in sent
+              if row["chosen_worker"] == "w1" and row["size_class"] == "medium" and row["worker_processing_ms"]]
+    return {"w2_share_percent": 100 * sum(row["chosen_worker"] == "w2" for row in sent) / len(sent) if sent else None,
+            "w1_medium_processing_ms": statistics.median(medium) if medium else None}
+
+
 def run_metrics(folder: Path) -> dict:
     """One run's metrics, recomputed from its raw files with the same code that wrote summary.json."""
     run = json.loads((folder / "loadgen.json").read_text(encoding="utf-8"))
     metadata = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
-    s = summarize(_read_csv(folder / "generator.csv"), run, _read_csv(folder / "dispatcher.csv"), metadata,
+    dispatched = _read_csv(folder / "dispatcher.csv")
+    s = summarize(_read_csv(folder / "generator.csv"), run, dispatched, metadata,
                   read_samplers(folder))
     steal_means = [machine["mean"] for machine in (s["steal"] or {}).values() if machine is not None]
     by_class = s["p95_by_class_ms"] or {}
@@ -98,7 +111,7 @@ def run_metrics(folder: Path) -> dict:
         "max_mean_steal_percent": max(steal_means, default=None), "steal_flag": s["steal_flag"],
         **{f"failed_{name}": s["failures"][name] for name in FAILURES},
         "dispatcher_cpu_s": s["dispatcher_cpu_s"], "mean_select_ns": s["mean_select_ns"],
-        "probe_count": s["probe_count"],
+        "probe_count": s["probe_count"], **worker_metrics(dispatched),
         "w2_nr_throttled": throttling.get("w2", {}).get("nr_throttled"),
         "commit": metadata["commit"], "config_hash": metadata["config_hash"],
         "stage": metadata["stage"], "backend": metadata["backend"],
@@ -318,6 +331,24 @@ def hypotheses(table: dict, rates: dict) -> list[dict]:
         verdicts.append({"hypothesis": "H3", "verdict": "held",
                          "detail": "no pair of rules differs clearly at the lightest rate of any scenario"})
     return verdicts
+
+
+def paired(runs: list[dict]) -> list[dict]:
+    """In how many rounds each rule had the lower p95 over all requests, for every pair of rules.
+
+    All rules of a round get the same requests at the same times, so this
+    compares like with like. It was added after the main runs were seen, so it
+    is a reading aid next to the planned range rule and decides no verdict.
+    """
+    p95 = {(run["scenario"], run["rate"], run["round"], run["rule"]): run["p95_all_ms"] for run in runs}
+    rows = []
+    for scenario, rate in sorted({key[:2] for key in p95}):
+        for a, b in itertools.combinations(RULES, 2):
+            both = [(p95[scenario, rate, r, a], p95[scenario, rate, r, b]) for r in sorted({key[2] for key in p95})
+                    if None not in (p95.get((scenario, rate, r, a)), p95.get((scenario, rate, r, b)))]
+            rows.append({"scenario": scenario, "rate": rate, "rule_a": a, "rule_b": b, "rounds": len(both),
+                         "a_lower": sum(x < y for x, y in both), "b_lower": sum(y < x for x, y in both)})
+    return rows
 
 
 def overhead(runs: list[dict]) -> list[dict]:

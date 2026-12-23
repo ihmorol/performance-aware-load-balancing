@@ -1,6 +1,6 @@
-"""python -m experiments.analysis --results ../results --config <config the runs used> [--stage main] [--out <dir>] [--first-attempts]
+"""python -m experiments.analysis --results ../results --config <config the runs used> [--stage main] [--out <dir>] [--first-attempts] [--compare-with <results>]
 
-Writes runs.csv, conditions.csv, comparisons.csv, overhead.csv, the figures,
+Writes runs.csv, conditions.csv, comparisons.csv, paired.csv, overhead.csv, the figures,
 and report.md into --out (default: <results>/analysis). Reads only the ledger
 and each run's raw files.
 """
@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from experiments.analysis import (CLEAR, RULE_NAMES, RUNS_PER_CONDITION, comparisons, conditions, hypotheses,
-                                  load_runs, not_kept, overhead, p95_table, provenance_problems)
+                                  load_runs, not_kept, overhead, p95_table, paired, provenance_problems)
 from experiments.analysis import plots
 from experiments.orchestrate import IMPLEMENTATION, read_ledger
 from plb.config import ConfigError, config_hash, git_commit, load_config
@@ -88,7 +88,7 @@ def report(stage: str, results: Path, runs: list[dict], missing: list[str], cond
         cells = [f"{ms(r[f'{m}_median'])} ({ms(r[f'{m}_min'])} to {ms(r[f'{m}_max'])})"
                  for m in ("dispatcher_cpu_s", "mean_select_ns", "probe_count")]
         lines.append(f"| {r['scenario']} | {RULE_NAMES[r['rule']]} | {r['runs']} | " + " | ".join(cells) + " |")
-    lines += ["", "## Figures", "", "The figures show p95 over successful requests only, not the p95 the verdicts use.",
+    lines += ["", "## Figures", "", "p95-every-run.png, when it is here, shows the p95 the verdicts use. The others show p95 over successful requests only.",
               ""] + [f"![{name}]({name})" for name in figures]
     lines += ["", "## Method", "",
               "Each metric is computed per run from the generator, dispatcher, and metadata files, over requests "
@@ -108,6 +108,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--out", help="output folder; <results>/analysis by default")
     parser.add_argument("--first-attempts", action="store_true",
                         help="a check, not the result: use each run's first finished attempt, even if it was thrown out")
+    parser.add_argument("--compare-with", help="results folder of the planned analysis, relative to implementation/; "
+                                               "adds a figure of every run of both")
     args = parser.parse_args(argv)
     try:
         config = load_config(args.config, check_git=False)
@@ -144,6 +146,7 @@ def main(argv: list[str] | None = None) -> None:
     write_csv(out / "conditions.csv", condition_rows)
     write_csv(out / "comparisons.csv", comparison_rows)
     write_csv(out / "overhead.csv", overhead_rows)
+    write_csv(out / "paired.csv", paired(runs))
 
     figures = ["p95-against-rate.png"]
     plots.p95_against_rate(runs, out / figures[0])
@@ -157,6 +160,10 @@ def main(argv: list[str] | None = None) -> None:
         used = {run["run_id"] for run in runs}
         ids = dict.fromkeys(row["run_id"] for row in read_ledger(results) if row["stage"] == args.stage)
         dropped = [f"{run_id}: not the first finished attempt" for run_id in ids if run_id not in used]
+    if args.compare_with:
+        planned, _ = load_runs((IMPLEMENTATION / args.compare_with).resolve(), args.stage)
+        figures.append("p95-every-run.png")
+        plots.p95_every_run(planned, runs, out / figures[-1])
     (out / "report.md").write_text(report(args.stage, results, runs, missing, condition_rows, comparison_rows,
                                           verdicts, overhead_rows, figures, dropped,
                                           problems), encoding="utf-8")

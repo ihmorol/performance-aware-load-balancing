@@ -302,6 +302,27 @@ def write_run(results, stage, run_id, scenario=1, rule="rr", rate=1.0, round_=1,
     append_ledger(results, {**row, "status": "finished"})
 
 
+def test_paired_counts_the_rounds_in_which_each_rule_was_lower_and_counts_a_tie_for_neither():
+    p95 = {"rr": (100.0, math.inf, math.inf), "lur": (90.0, 500.0, math.inf)}
+    runs = [{"scenario": 3, "rate": 10.0, "round": i + 1, "rule": rule, "p95_all_ms": value}
+            for rule, values in p95.items() for i, value in enumerate(values)]
+
+    (row,) = [r for r in analysis.paired(runs) if (r["rule_a"], r["rule_b"]) == ("rr", "lur")]
+
+    assert (row["rounds"], row["a_lower"], row["b_lower"]) == (3, 0, 2)
+
+
+def test_worker_metrics_give_worker_2s_share_and_worker_1s_medium_time_without_probes_and_warm_ups():
+    keys = ("chosen_worker", "size_class", "worker_processing_ms", "probe", "warmup")
+    rows = [dict(zip(keys, row)) for row in (
+        ("w1", "medium", "30.0", "0", "0"), ("w1", "medium", "40.0", "0", "0"), ("w1", "large", "150.0", "0", "0"),
+        ("w2", "medium", "90.0", "0", "0"), ("w1", "medium", "", "0", "0"),  # rejected, so never processed
+        ("w2", "small", "5.0", "1", "0"), ("w1", "medium", "99.0", "0", "1"))]
+
+    assert analysis.worker_metrics(rows) == {"w2_share_percent": 20.0, "w1_medium_processing_ms": 35.0}
+    assert analysis.worker_metrics([]) == {"w2_share_percent": None, "w1_medium_processing_ms": None}
+
+
 @pytest.mark.parametrize("second_run, problem", [
     ({"commit": "b" * 40}, "2 commits"),
     ({"config_hash": "0" * 64}, "2 config hashes"),

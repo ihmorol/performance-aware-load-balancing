@@ -8,6 +8,7 @@ conditions.csv holds the same numbers as a table.
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import matplotlib
@@ -93,6 +94,53 @@ def p95_against_rate(runs: list[dict], path: Path) -> None:
     axes[0].set_ylabel("p95 response time (ms)", fontsize=9, color=INK)
     _legend(fig)
     fig.tight_layout(rect=(0, 0, 1, 0.9))
+    fig.savefig(path, dpi=200, facecolor=SURFACE)
+    plt.close(fig)
+
+
+def p95_every_run(planned: list[dict], quiet: list[dict], path: Path) -> None:
+    """Scenarios down, rates across: every run's p95 over all requests, planned analysis next to quiet analysis.
+
+    A run with over 5% failed requests has no finite p95, so it is a triangle at the top of its panel.
+    """
+    sets = (("Planned analysis", planned, "#8a897f", -0.17), ("Quiet analysis", quiet, COLOURS["rr"], 0.17))
+    short = {"rr": "round-\nrobin", "wrr": "weighted\nround-robin", "lur": "least\nunfinished", "feedback": "feedback"}
+    fig, axes = plt.subplots(3, 3, figsize=(11, 9), facecolor=SURFACE)
+    for row, scenario in zip(axes, (1, 2, 3)):
+        for ax, rate in zip(row, sorted({run["rate"] for run in quiet if run["scenario"] == scenario})):
+            _style(ax)
+            values = {(name, rule): [run["p95_all_ms"] for run in runs if (run["scenario"], run["rate"], run["rule"])
+                                     == (scenario, rate, rule) and run["p95_all_ms"] is not None]
+                      for name, runs, _, _ in sets for rule in RULES}
+            top = 1.12 * max(v for group in values.values() for v in group if math.isfinite(v))
+            for name, _, colour, shift in sets:
+                for x, rule in enumerate(RULES):
+                    group = sorted(values[name, rule])
+                    if not group:
+                        continue
+                    finite = [v for v in group if math.isfinite(v)]
+                    ends = [min(v, top) for v in (group[0], group[-1])]
+                    ax.plot([x + shift] * 2, ends, color=colour, linewidth=2, alpha=0.45, zorder=2)
+                    ax.scatter([x + shift] * len(finite), finite, s=26, color=colour, edgecolors=SURFACE,
+                               linewidths=0.6, zorder=3)
+                    if len(finite) < len(group):
+                        ax.scatter([x + shift], [top], s=60, marker="^", color=colour, zorder=4, clip_on=False)
+                        ax.annotate(str(len(group) - len(finite)), (x + shift, top), xytext=(0, 6),
+                                    textcoords="offset points", ha="center", fontsize=8, color=INK)
+                    middle = group[len(group) // 2]
+                    if math.isfinite(middle):
+                        ax.plot([x + shift - 0.13, x + shift + 0.13], [middle] * 2, color=INK, linewidth=2, zorder=5)
+            ax.set_ylim(0, top)
+            ax.set_xlim(-0.5, 3.5)
+            ax.set_xticks(range(len(RULES)), [short[rule] for rule in RULES], fontsize=8)
+            ax.set_title(f"Scenario {scenario}, {rate:g} per s", fontsize=10, color=INK, loc="left", pad=20)
+        row[0].set_ylabel("p95 response time (ms)", fontsize=9, color=INK)
+    handles = [plt.Line2D([], [], color=colour, marker="o", linewidth=2, markersize=6) for _, _, colour, _ in sets]
+    handles += [plt.Line2D([], [], color=INK, linewidth=2),
+                plt.Line2D([], [], color=MUTED, marker="^", linestyle="", markersize=7)]
+    fig.legend(handles, [name for name, *_ in sets] + ["median of five runs", "runs with over 5% failed (count above)"],
+               loc="upper center", ncol=4, frameon=False, fontsize=9, labelcolor=INK)
+    fig.tight_layout(rect=(0, 0, 1, 0.96), h_pad=1.6)
     fig.savefig(path, dpi=200, facecolor=SURFACE)
     plt.close(fig)
 

@@ -207,7 +207,7 @@ python -m experiments.analysis --results ../results --config config/<frozen conf
 python -m experiments.analysis --results local/results-rounds --stage pilot --config config/dev.toml   # laptop rounds, for trying it
 ```
 
-Add `--first-attempts` for the check promised in `notes/freeze-2026-12-23.md`: it uses each run's first finished attempt, even if it was thrown out, and writes to `<results>/analysis-first-attempts`. Its verdicts are compared with the real ones and are not the result.
+Add `--first-attempts` for the check promised in `notes/freeze-2026-12-23.md`: it uses each run's first finished attempt, even if it was thrown out, and writes to `<results>/analysis-first-attempts`. Its verdicts are compared with the real ones and are not the result. `--compare-with <results>` adds `p95-every-run.png`, which shows every run of that folder next to the runs being analysed. It is used with `--results ../results/main-quiet --compare-with ../results/main` for the quiet repeat.
 
 `--config` names the config the runs used. In the main stage the analysis stops with an error unless every kept run has the same commit and the same config hash, that hash is the given config's `config_hash`, and every run's metadata says stage main and backend ssh. Pilot runs can come from several configs, so in the pilot stage the same checks only add warnings to report.md. The git checks of a main stage config are skipped here, since the analysis reads the file and never starts a run.
 
