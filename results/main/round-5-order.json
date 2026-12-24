@@ -1,0 +1,185 @@
+{
+  "seed": "1:5",
+  "order": [
+    {
+      "scenario": 2,
+      "rule": "wrr",
+      "rate": 13.4
+    },
+    {
+      "scenario": 3,
+      "rule": "feedback",
+      "rate": 10.0
+    },
+    {
+      "scenario": 1,
+      "rule": "lur",
+      "rate": 18.4
+    },
+    {
+      "scenario": 1,
+      "rule": "rr",
+      "rate": 18.4
+    },
+    {
+      "scenario": 3,
+      "rule": "feedback",
+      "rate": 16.6
+    },
+    {
+      "scenario": 2,
+      "rule": "lur",
+      "rate": 40.1
+    },
+    {
+      "scenario": 1,
+      "rule": "feedback",
+      "rate": 30.7
+    },
+    {
+      "scenario": 2,
+      "rule": "lur",
+      "rate": 22.3
+    },
+    {
+      "scenario": 3,
+      "rule": "feedback",
+      "rate": 29.9
+    },
+    {
+      "scenario": 3,
+      "rule": "wrr",
+      "rate": 10.0
+    },
+    {
+      "scenario": 1,
+      "rule": "wrr",
+      "rate": 55.2
+    },
+    {
+      "scenario": 1,
+      "rule": "rr",
+      "rate": 30.7
+    },
+    {
+      "scenario": 2,
+      "rule": "wrr",
+      "rate": 40.1
+    },
+    {
+      "scenario": 2,
+      "rule": "wrr",
+      "rate": 22.3
+    },
+    {
+      "scenario": 1,
+      "rule": "feedback",
+      "rate": 18.4
+    },
+    {
+      "scenario": 2,
+      "rule": "rr",
+      "rate": 22.3
+    },
+    {
+      "scenario": 1,
+      "rule": "rr",
+      "rate": 55.2
+    },
+    {
+      "scenario": 3,
+      "rule": "rr",
+      "rate": 29.9
+    },
+    {
+      "scenario": 3,
+      "rule": "wrr",
+      "rate": 16.6
+    },
+    {
+      "scenario": 3,
+      "rule": "lur",
+      "rate": 29.9
+    },
+    {
+      "scenario": 2,
+      "rule": "feedback",
+      "rate": 40.1
+    },
+    {
+      "scenario": 3,
+      "rule": "rr",
+      "rate": 16.6
+    },
+    {
+      "scenario": 2,
+      "rule": "feedback",
+      "rate": 22.3
+    },
+    {
+      "scenario": 1,
+      "rule": "lur",
+      "rate": 30.7
+    },
+    {
+      "scenario": 2,
+      "rule": "feedback",
+      "rate": 13.4
+    },
+    {
+      "scenario": 2,
+      "rule": "rr",
+      "rate": 13.4
+    },
+    {
+      "scenario": 3,
+      "rule": "lur",
+      "rate": 16.6
+    },
+    {
+      "scenario": 3,
+      "rule": "rr",
+      "rate": 10.0
+    },
+    {
+      "scenario": 3,
+      "rule": "lur",
+      "rate": 10.0
+    },
+    {
+      "scenario": 2,
+      "rule": "rr",
+      "rate": 40.1
+    },
+    {
+      "scenario": 1,
+      "rule": "wrr",
+      "rate": 30.7
+    },
+    {
+      "scenario": 1,
+      "rule": "feedback",
+      "rate": 55.2
+    },
+    {
+      "scenario": 3,
+      "rule": "wrr",
+      "rate": 29.9
+    },
+    {
+      "scenario": 1,
+      "rule": "lur",
+      "rate": 55.2
+    },
+    {
+      "scenario": 1,
+      "rule": "wrr",
+      "rate": 18.4
+    },
+    {
+      "scenario": 2,
+      "rule": "lur",
+      "rate": 13.4
+    }
+  ]
+}
