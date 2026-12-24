@@ -323,6 +323,20 @@ def test_worker_metrics_give_worker_2s_share_and_worker_1s_medium_time_without_p
     assert analysis.worker_metrics([]) == {"w2_share_percent": None, "w1_medium_processing_ms": None}
 
 
+def test_tie_repeat_percent_follows_send_order_and_counts_only_ties_between_busy_workers():
+    generated = [{"request_id": f"r{i}", "actual_offset_s": str(i)} for i in range(6)]
+    keys = ("request_id", "chosen_worker", "unfinished_w1", "unfinished_w2")
+    dispatched = [dict(zip(keys, row)) for row in (  # the log is in completion order
+        ("r3", "w2", "1", "1"),  # after r2 on w2: the same worker again
+        ("r0", "w1", "0", "0"), ("r1", "w2", "1", "0"),
+        ("r2", "w2", "1", "0"), ("r4", "w1", "2", "2"),  # after r3 on w2: the other worker
+        ("warmup-w1-0", "w1", "1", "1"),  # not a planned request
+        ("r5", "w1", "0", "0"))]  # both idle, so not a busy tie
+
+    assert analysis.tie_repeat_percent(dispatched, generated) == 50.0
+    assert analysis.tie_repeat_percent([], generated) is None
+
+
 @pytest.mark.parametrize("second_run, problem", [
     ({"commit": "b" * 40}, "2 commits"),
     ({"config_hash": "0" * 64}, "2 config hashes"),

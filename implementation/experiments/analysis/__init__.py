@@ -92,12 +92,27 @@ def worker_metrics(dispatched: list[dict]) -> dict:
             "w1_medium_processing_ms": statistics.median(medium) if medium else None}
 
 
+def tie_repeat_percent(dispatched: list[dict], generated: list[dict]) -> float | None:
+    """How often a request went to the same worker as the one before it, when both workers were equally busy.
+
+    Round-robin and least unfinished requests alternate there, while the feedback rule follows its estimates.
+    The dispatcher logs in completion order, so the generator's send times give the order.
+    """
+    sent_at = {row["request_id"]: float(row["actual_offset_s"]) for row in generated if row["actual_offset_s"]}
+    sent = sorted((row for row in dispatched if row["request_id"] in sent_at and row["chosen_worker"]),
+                  key=lambda row: sent_at[row["request_id"]])
+    ties = [row["chosen_worker"] == before["chosen_worker"] for before, row in itertools.pairwise(sent)
+            if row["unfinished_w1"] == row["unfinished_w2"] != "0"]
+    return 100 * sum(ties) / len(ties) if ties else None
+
+
 def run_metrics(folder: Path) -> dict:
     """One run's metrics, recomputed from its raw files with the same code that wrote summary.json."""
     run = json.loads((folder / "loadgen.json").read_text(encoding="utf-8"))
     metadata = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
     dispatched = _read_csv(folder / "dispatcher.csv")
-    s = summarize(_read_csv(folder / "generator.csv"), run, dispatched, metadata,
+    generated = _read_csv(folder / "generator.csv")
+    s = summarize(generated, run, dispatched, metadata,
                   read_samplers(folder))
     steal_means = [machine["mean"] for machine in (s["steal"] or {}).values() if machine is not None]
     by_class = s["p95_by_class_ms"] or {}
@@ -112,6 +127,7 @@ def run_metrics(folder: Path) -> dict:
         **{f"failed_{name}": s["failures"][name] for name in FAILURES},
         "dispatcher_cpu_s": s["dispatcher_cpu_s"], "mean_select_ns": s["mean_select_ns"],
         "probe_count": s["probe_count"], **worker_metrics(dispatched),
+        "tie_repeat_percent": tie_repeat_percent(dispatched, generated),
         "w2_nr_throttled": throttling.get("w2", {}).get("nr_throttled"),
         "commit": metadata["commit"], "config_hash": metadata["config_hash"],
         "stage": metadata["stage"], "backend": metadata["backend"],
