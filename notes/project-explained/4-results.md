@@ -1,6 +1,17 @@
 # 4. What has run so far
 
-Everything below ran on a Windows laptop. These numbers show the code works. They say nothing about which rule is better.
+## Main runs (23 and 24 December)
+
+180 runs on the team PC testbed, then 62 of them again because other programs had slowed the PC. The full story is in `paper/draft.md`, the numbers in `results/main/analysis/report.md` and `results/main-quiet/analysis/report.md`.
+
+- One slowed worker: round-robin is the worst rule. At 16.6 requests per second its p95 is 825 ms, the other three are at 306 to 329 ms. At 29.9 it loses about 14% of the requests.
+- Feedback against least unfinished requests: no clear difference in the first analysis. In the second (quiet PC), feedback is about 30 ms faster once (slowed worker, light load) and about 3 ms slower once (equal workers, light load).
+- Cost of feedback: about half a microsecond per request and a few probes.
+- Why counting unfinished requests works: the slowed worker finishes later, so it holds more unfinished requests and gets fewer new ones.
+
+বাংলায়: একটা worker ধীর হলে round-robin সবচেয়ে খারাপ। Feedback rule-এর খরচ খুব কম, কিন্তু শুধু unfinished request গুনলেই প্রায় একই ফল পাওয়া যায়।
+
+Everything below ran earlier on a Windows laptop. These numbers show the code works. They say nothing about which rule is better.
 
 ## Tests
 
@@ -53,6 +64,6 @@ Folder: `implementation/local/results-rounds/`. Short 5-second runs of all 36 co
 ## What this means
 
 - The pipeline works end to end: run, logs, summary, analysis, plots.
-- The real numbers need the cloud VMs, the pilot, and 5 runs per condition.
+- The real numbers came later, from the main runs at the top of this page.
 
-বাংলায়: Laptop-এ test আর একটা demo run চলেছে, সব ঠিকমতো কাজ করছে। Round 3-এর failure laptop-এর সমস্যা, code-এর না। কোন rule ভালো, সেটা cloud-এ ৫ round চালানোর পরে জানা যাবে।
+বাংলায়: Laptop-এ test আর একটা demo run চলেছে, সব ঠিকমতো কাজ করছে। Round 3-এর failure laptop-এর সমস্যা, code-এর না। কোন rule ভালো, সেটা উপরের main runs থেকে জানা যায়।

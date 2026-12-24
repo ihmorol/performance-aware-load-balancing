@@ -61,8 +61,8 @@ These run on the team PC testbed from `implementation/setup/pc.md`, which replac
 - [x] (Done 2026-12-17, with a queue depth run on 2026-12-23.) Run the pilot steps from #7 in the order of the spec's "Pilot and calibration" table and record each value with its method in `notes/decisions.md`.
 - [x] (Done 2026-12-23 in `config/main.toml`, see `notes/freeze-2026-12-23.md`.) Fill the config, set its stage to `main`, commit it, and record the commit id.
 - [x] (Passed 2026-12-23.) Run `experiments.pilot dry-run --backend ssh` and fix anything until it prints PASS.
-- [ ] From the freeze to the last main run, commit and pull nothing on the VMs; copy results off as `implementation/setup/README.md` says under "During the main runs".
-- [ ] Main runs can start (weeks 4 to 5).
+- [x] (Kept until the last repeat on 2026-12-24.) From the freeze to the last main run, commit and pull nothing on the VMs; copy results off as `implementation/setup/README.md` says under "During the main runs".
+- [x] (Done 2026-12-24, data in `results/main/` and `results/main-quiet/`.) Main runs can start (weeks 4 to 5).
 
 ## Progress
 
