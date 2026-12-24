@@ -170,8 +170,8 @@ def p95_per_size_class(runs: list[dict], scenario: int, path: Path) -> None:
     handles = [plt.Rectangle((0, 0), 1, 1, color=COLOURS[r]) for r in RULES]
     fig.legend(handles, [RULE_NAMES[r] for r in RULES], loc="upper center", ncol=4, frameon=False, fontsize=9,
                labelcolor=INK, bbox_to_anchor=(0.5, 1.0))
+    fig.tight_layout(rect=(0, 0, 1, 0.84))  # before the title, which tight_layout would leave more room for
     fig.suptitle(SCENARIO_TITLES.get(scenario, f"Scenario {scenario}"), x=0.01, y=0.9, ha="left", fontsize=10,
                  color=INK)
-    fig.tight_layout(rect=(0, 0, 1, 0.84))
     fig.savefig(path, dpi=200, facecolor=SURFACE)
     plt.close(fig)
