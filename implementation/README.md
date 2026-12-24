@@ -11,7 +11,7 @@ The build follows [spec.md](spec.md) and the order in [ORCHESTRATION.md](ORCHEST
 - `dispatcher/`: routing rules and the forwarding path. Built.
 - `experiments/`: the load generator, the sampler, the version record, and the orchestrator with its local and SSH backends, and the pilot tools are built. The per-run summary lives in `plb.summary`.
 - `setup/`: the VM setup guide, the team PC testbed (`pc.md`, `pc-lxd.sh`, `pc-proxy.py`), systemd units, the sudo rule, the provision and deploy scripts, and the version record of the four containers (`versions-plb-*.txt`). Run on the team PC on 2026-12-16.
-- `config/dev.toml`: development values for localhost. `config/cloud.toml` has the same values with the four machines' addresses, the `[ssh]` section, and a development quota for the scenario 3 smoke test. Neither holds pilot results.
+- `config/dev.toml`: development values for localhost. `config/cloud.toml` is the pilot config: the same values with the four machines' addresses, the `[ssh]` section, and a development quota. `config/main.toml` holds the frozen values of the main runs; the reason for each is in `notes/freeze-2026-12-23.md`.
 - `tests/`: the test suite.
 - The code explained in plain words, with one real request traced through the logs: `notes/project-explained/3-code.md` at the repository root.
 
@@ -207,15 +207,18 @@ python -m experiments.analysis --results ../results --config config/<frozen conf
 python -m experiments.analysis --results local/results-rounds --stage pilot --config config/dev.toml   # laptop rounds, for trying it
 ```
 
+Add `--first-attempts` for the check promised in `notes/freeze-2026-12-23.md`: it uses each run's first finished attempt, even if it was thrown out, and writes to `<results>/analysis-first-attempts`. Its verdicts are compared with the real ones and are not the result. `--compare-with <results>` adds `p95-every-run.png`, which shows every run of that folder next to the runs being analysed. It is used with `--results ../results/main-quiet --compare-with ../results/main` for the quiet repeat.
+
 `--config` names the config the runs used. In the main stage the analysis stops with an error unless every kept run has the same commit and the same config hash, that hash is the given config's `config_hash`, and every run's metadata says stage main and backend ssh. Pilot runs can come from several configs, so in the pilot stage the same checks only add warnings to report.md. The git checks of a main stage config are skipped here, since the analysis reads the file and never starts a run.
 
 It reads the ledger, takes the finished run of each round and condition, leaves out thrown-out runs, and recomputes every run's metrics from its raw files with `plb.summary`. Two finished runs of one round and condition stop it with an error until one is thrown out, so it never picks one silently. report.md lists every attempt it did not keep: failed, cut off with no end row, or thrown out, with the reason. It writes to `<results>/analysis` (or `--out`):
 
-- `runs.csv`: one row per run, with its commit and config hash, the send lag and its flag, and the largest machine mean CPU steal (`max_mean_steal_percent`) and its flag.
+- `runs.csv`: one row per run, with its commit and config hash, the share of requests sent to worker 2, worker 1's median processing time for medium images, how often a request followed the previous one to the same worker when both were equally busy (`tie_repeat_percent`), the send lag and its flag, and the largest machine mean CPU steal (`max_mean_steal_percent`) and its flag.
 - `conditions.csv`: per scenario, rate, and rule, the number of runs and the median, min, and max of each metric.
 - `comparisons.csv`: every pair of rules per scenario and rate, "clear" only when their p95 ranges don't overlap. The comparisons and H1 to H3 use `p95_all_ms`, so a rule can't look faster by rejecting requests; report.md shows its infinite value as "over 5% failed". `runs.csv` and `conditions.csv` carry both p95 values, and the figures show the successes-only p95. A pair is "unknown" when either side has fewer than 5 runs, because a narrower range would make a clear difference easier to claim.
+- `paired.csv`: for every pair of rules, in how many of the shared rounds each rule had the lower p95. It helps with reading the results and decides no verdict.
 - `overhead.csv`: dispatcher CPU time, mean select time, and probe count per scenario and rule.
-- `p95-against-rate.png` and `p95-per-size-class-scenario-2.png` and `-3.png`.
+- `p95-against-rate.png` and `p95-per-size-class-scenario-2.png` and `-3.png`, and `p95-every-run.png` with `--compare-with`.
 - `report.md`: the run counts, runs flagged for the achieved rate, the send lag, or CPU steal (all kept), missing runs, the commits the runs came from, H1 to H3 as held, not held, or unclear with the numbers, and the tables above.
 
 The rules for each verdict are in `hypotheses()` in `experiments/analysis/__init__.py` and in `notes/decisions.md` (the 2026-11-24 row and the two 2026-12-12 rows). The planned rates come from `--config`, so a planned rate with no runs shows up as conditions with 0 runs in `conditions.csv`, as "unknown" pairs in `comparisons.csv`, and in the verdicts as missing runs, never as a different highest or lightest rate.

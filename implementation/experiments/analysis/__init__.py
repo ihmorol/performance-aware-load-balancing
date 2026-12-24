@@ -33,18 +33,23 @@ CLEAR, NO_CLEAR, UNKNOWN = "clear", "no clear difference", "unknown"
 RUNS_PER_CONDITION = 5
 
 
-def select_runs(ledger_rows: list[dict], stage: str) -> list[dict]:
+def select_runs(ledger_rows: list[dict], stage: str, first_attempts: bool = False) -> list[dict]:
     """The run that finished for each round and condition of a stage, leaving out thrown-out runs.
 
     Two finished runs of one round and condition raise ValueError: picking one
     would hide the other, so a person throws one out, with the reason.
+
+    first_attempts is the check promised in notes/freeze-2026-12-23.md: it takes
+    the first finished attempt instead, whether or not it was thrown out.
     """
     # By stage too: pilot and main runs share the ledger and the run id pattern.
-    thrown_out = {(row["stage"], row["run_id"]) for row in ledger_rows if row["status"] == "thrown_out"}
+    thrown_out = {(row["stage"], row["run_id"]) for row in ledger_rows if row["status"] == "thrown_out" and not first_attempts}
     chosen = {}
     for row in ledger_rows:
         if row["stage"] == stage and row["status"] == "finished" and (stage, row["run_id"]) not in thrown_out:
             key = (int(row["round"]), int(row["scenario"]), float(row["rate"]), row["rule"])
+            if key in chosen and first_attempts:
+                continue
             if key in chosen:
                 raise ValueError(f"round {key[0]}, scenario {key[1]}, {key[2]:g} per s, {key[3]} has two finished "
                                  f"runs, {chosen[key]} and {row['run_id']}; throw one out with "
@@ -75,11 +80,39 @@ def _read_csv(path: Path) -> list[dict]:
         return list(csv.DictReader(f))
 
 
+def worker_metrics(dispatched: list[dict]) -> dict:
+    """How the rule split the work, and how fast worker 1 ran, from a run's dispatcher log without probes and warm-ups.
+
+    Worker 1 never has a quota, so its median time for medium images shows whether the PC slowed the run.
+    """
+    sent = [row for row in dispatched if row["probe"] == "0" and row["warmup"] == "0" and row["chosen_worker"]]
+    medium = [float(row["worker_processing_ms"]) for row in sent
+              if row["chosen_worker"] == "w1" and row["size_class"] == "medium" and row["worker_processing_ms"]]
+    return {"w2_share_percent": 100 * sum(row["chosen_worker"] == "w2" for row in sent) / len(sent) if sent else None,
+            "w1_medium_processing_ms": statistics.median(medium) if medium else None}
+
+
+def tie_repeat_percent(dispatched: list[dict], generated: list[dict]) -> float | None:
+    """How often a request went to the same worker as the one before it, when both workers were equally busy.
+
+    Round-robin and least unfinished requests alternate there, while the feedback rule follows its estimates.
+    The dispatcher logs in completion order, so the generator's send times give the order.
+    """
+    sent_at = {row["request_id"]: float(row["actual_offset_s"]) for row in generated if row["actual_offset_s"]}
+    sent = sorted((row for row in dispatched if row["request_id"] in sent_at and row["chosen_worker"]),
+                  key=lambda row: sent_at[row["request_id"]])
+    ties = [row["chosen_worker"] == before["chosen_worker"] for before, row in itertools.pairwise(sent)
+            if row["unfinished_w1"] == row["unfinished_w2"] != "0"]
+    return 100 * sum(ties) / len(ties) if ties else None
+
+
 def run_metrics(folder: Path) -> dict:
     """One run's metrics, recomputed from its raw files with the same code that wrote summary.json."""
     run = json.loads((folder / "loadgen.json").read_text(encoding="utf-8"))
     metadata = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
-    s = summarize(_read_csv(folder / "generator.csv"), run, _read_csv(folder / "dispatcher.csv"), metadata,
+    dispatched = _read_csv(folder / "dispatcher.csv")
+    generated = _read_csv(folder / "generator.csv")
+    s = summarize(generated, run, dispatched, metadata,
                   read_samplers(folder))
     steal_means = [machine["mean"] for machine in (s["steal"] or {}).values() if machine is not None]
     by_class = s["p95_by_class_ms"] or {}
@@ -93,17 +126,18 @@ def run_metrics(folder: Path) -> dict:
         "max_mean_steal_percent": max(steal_means, default=None), "steal_flag": s["steal_flag"],
         **{f"failed_{name}": s["failures"][name] for name in FAILURES},
         "dispatcher_cpu_s": s["dispatcher_cpu_s"], "mean_select_ns": s["mean_select_ns"],
-        "probe_count": s["probe_count"],
+        "probe_count": s["probe_count"], **worker_metrics(dispatched),
+        "tie_repeat_percent": tie_repeat_percent(dispatched, generated),
         "w2_nr_throttled": throttling.get("w2", {}).get("nr_throttled"),
         "commit": metadata["commit"], "config_hash": metadata["config_hash"],
         "stage": metadata["stage"], "backend": metadata["backend"],
     }
 
 
-def load_runs(results: Path, stage: str) -> tuple[list[dict], list[str]]:
+def load_runs(results: Path, stage: str, first_attempts: bool = False) -> tuple[list[dict], list[str]]:
     """Every chosen run with its metrics, and a note for each run whose files are missing."""
     runs, missing = [], []
-    for run in select_runs(_read_csv(results / "ledger.csv"), stage):
+    for run in select_runs(_read_csv(results / "ledger.csv"), stage, first_attempts):
         folder = stage_dir(results, stage) / SCENARIO_FOLDERS[run["scenario"]] / run["run_id"]
         try:
             runs.append({**run, **run_metrics(folder)})
@@ -313,6 +347,24 @@ def hypotheses(table: dict, rates: dict) -> list[dict]:
         verdicts.append({"hypothesis": "H3", "verdict": "held",
                          "detail": "no pair of rules differs clearly at the lightest rate of any scenario"})
     return verdicts
+
+
+def paired(runs: list[dict]) -> list[dict]:
+    """In how many rounds each rule had the lower p95 over all requests, for every pair of rules.
+
+    All rules of a round get the same requests at the same times, so this
+    compares like with like. It was added after the main runs were seen, so it
+    is a reading aid next to the planned range rule and decides no verdict.
+    """
+    p95 = {(run["scenario"], run["rate"], run["round"], run["rule"]): run["p95_all_ms"] for run in runs}
+    rows = []
+    for scenario, rate in sorted({key[:2] for key in p95}):
+        for a, b in itertools.combinations(RULES, 2):
+            both = [(p95[scenario, rate, r, a], p95[scenario, rate, r, b]) for r in sorted({key[2] for key in p95})
+                    if None not in (p95.get((scenario, rate, r, a)), p95.get((scenario, rate, r, b)))]
+            rows.append({"scenario": scenario, "rate": rate, "rule_a": a, "rule_b": b, "rounds": len(both),
+                         "a_lower": sum(x < y for x, y in both), "b_lower": sum(y < x for x, y in both)})
+    return rows
 
 
 def overhead(runs: list[dict]) -> list[dict]:

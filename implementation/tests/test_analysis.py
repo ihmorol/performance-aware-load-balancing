@@ -65,6 +65,22 @@ def test_two_finished_runs_of_one_round_and_condition_are_an_error_not_a_silent_
     assert [run["run_id"] for run in kept] == ["r1-s2-lur-2-a2"]
 
 
+def test_the_first_attempts_check_uses_thrown_out_runs_and_skips_their_repeats_and_cut_off_attempts():
+    rows = ledger(
+        ("main", "1", "2", "lur", "2.0", "1", "r1-s2-lur-2-a1", "finished"),
+        ("main", "1", "2", "lur", "2.0", "1", "r1-s2-lur-2-a1", "thrown_out"),
+        ("main", "1", "2", "lur", "2.0", "2", "r1-s2-lur-2-a2", "finished"),
+        ("main", "1", "2", "lur", "2.0", "2", "r1-s2-lur-2-a2", "thrown_out"),
+        ("main", "1", "2", "lur", "2.0", "3", "r1-s2-lur-2-a3", "finished"),
+        ("main", "1", "2", "rr", "2.0", "1", "r1-s2-rr-2-a1", "started"),
+        ("main", "1", "2", "rr", "2.0", "2", "r1-s2-rr-2-a2", "finished"),
+    )
+
+    assert [run["run_id"] for run in analysis.select_runs(rows, "main", first_attempts=True)] == [
+        "r1-s2-lur-2-a1", "r1-s2-rr-2-a2"]
+    assert [run["run_id"] for run in analysis.select_runs(rows, "main")] == ["r1-s2-lur-2-a3", "r1-s2-rr-2-a2"]
+
+
 def test_every_attempt_the_analysis_leaves_out_is_listed_with_why():
     rows = [dict(row, reason=reason) for row, reason in zip(ledger(
         ("main", "1", "2", "lur", "2.0", "1", "r1-s2-lur-2-a1", "started"),
@@ -286,6 +302,41 @@ def write_run(results, stage, run_id, scenario=1, rule="rr", rate=1.0, round_=1,
     append_ledger(results, {**row, "status": "finished"})
 
 
+def test_paired_counts_the_rounds_in_which_each_rule_was_lower_and_counts_a_tie_for_neither():
+    p95 = {"rr": (100.0, math.inf, math.inf), "lur": (90.0, 500.0, math.inf)}
+    runs = [{"scenario": 3, "rate": 10.0, "round": i + 1, "rule": rule, "p95_all_ms": value}
+            for rule, values in p95.items() for i, value in enumerate(values)]
+
+    (row,) = [r for r in analysis.paired(runs) if (r["rule_a"], r["rule_b"]) == ("rr", "lur")]
+
+    assert (row["rounds"], row["a_lower"], row["b_lower"]) == (3, 0, 2)
+
+
+def test_worker_metrics_give_worker_2s_share_and_worker_1s_medium_time_without_probes_and_warm_ups():
+    keys = ("chosen_worker", "size_class", "worker_processing_ms", "probe", "warmup")
+    rows = [dict(zip(keys, row)) for row in (
+        ("w1", "medium", "30.0", "0", "0"), ("w1", "medium", "40.0", "0", "0"), ("w1", "large", "150.0", "0", "0"),
+        ("w2", "medium", "90.0", "0", "0"), ("w1", "medium", "", "0", "0"),  # rejected, so never processed
+        ("w2", "small", "5.0", "1", "0"), ("w1", "medium", "99.0", "0", "1"))]
+
+    assert analysis.worker_metrics(rows) == {"w2_share_percent": 20.0, "w1_medium_processing_ms": 35.0}
+    assert analysis.worker_metrics([]) == {"w2_share_percent": None, "w1_medium_processing_ms": None}
+
+
+def test_tie_repeat_percent_follows_send_order_and_counts_only_ties_between_busy_workers():
+    generated = [{"request_id": f"r{i}", "actual_offset_s": str(i)} for i in range(6)]
+    keys = ("request_id", "chosen_worker", "unfinished_w1", "unfinished_w2")
+    dispatched = [dict(zip(keys, row)) for row in (  # the log is in completion order
+        ("r3", "w2", "1", "1"),  # after r2 on w2: the same worker again
+        ("r0", "w1", "0", "0"), ("r1", "w2", "1", "0"),
+        ("r2", "w2", "1", "0"), ("r4", "w1", "2", "2"),  # after r3 on w2: the other worker
+        ("warmup-w1-0", "w1", "1", "1"),  # not a planned request
+        ("r5", "w1", "0", "0"))]  # both idle, so not a busy tie
+
+    assert analysis.tie_repeat_percent(dispatched, generated) == 50.0
+    assert analysis.tie_repeat_percent([], generated) is None
+
+
 @pytest.mark.parametrize("second_run, problem", [
     ({"commit": "b" * 40}, "2 commits"),
     ({"config_hash": "0" * 64}, "2 config hashes"),
@@ -322,6 +373,24 @@ def test_pilot_runs_from_mixed_configs_are_analysed_with_a_warning(tmp_path):
     assert "- Warning: the runs come from 2 config hashes" in text
     with open(tmp_path / "analysis" / "runs.csv", newline="", encoding="utf-8") as f:
         assert {row["config_hash"][:1] for row in csv.DictReader(f)} == {"0", config_hash(DEV_CONFIG)[:1]}
+
+
+def test_the_first_attempts_check_writes_its_own_folder_and_says_it_is_not_the_result(tmp_path):
+    write_run(tmp_path, "main", "r1-s1-rr-1-a1")
+    append_ledger(tmp_path, {"stage": "main", "round": 1, "scenario": 1, "rule": "rr", "rate": "1.0", "attempt": 1,
+                             "run_id": "r1-s1-rr-1-a1", "status": "thrown_out", "reason": "PC busy"})
+    write_run(tmp_path, "main", "r1-s1-rr-1-a2")
+    command = ["--results", str(tmp_path), "--stage", "main", "--config", str(DEV_CONFIG)]
+
+    analysis_main(command)
+    analysis_main([*command, "--first-attempts"])
+
+    for folder, used in (("analysis", "r1-s1-rr-1-a2"), ("analysis-first-attempts", "r1-s1-rr-1-a1")):
+        with open(tmp_path / folder / "runs.csv", newline="", encoding="utf-8") as f:
+            assert [row["run_id"] for row in csv.DictReader(f)] == [used]
+    text = (tmp_path / "analysis-first-attempts" / "report.md").read_text(encoding="utf-8")
+    assert "- Warning: this is a check, not the result" in text
+    assert "  - r1-s1-rr-1-a2: not the first finished attempt\n" in text
 
 
 def test_steal_flagged_runs_carry_their_largest_machine_mean_and_are_listed_in_the_report(tmp_path):

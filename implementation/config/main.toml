@@ -1,0 +1,74 @@
+# The frozen config of the main runs on the team PC testbed (setup/pc.md).
+# Every value and its reason is in notes/freeze-2026-12-23.md. Nothing here
+# changes between the first and the last main run.
+
+stage = "main"
+
+[addresses]
+dispatcher = "http://10.128.0.20:8100"
+workers = ["http://10.128.0.21:8101", "http://10.128.0.22:8102"]
+
+[worker]
+queue_capacity = 32
+
+[dispatcher]
+timeout_ms = 10000
+ewma_weight = 0.1
+probe_threshold_s = 1.5
+warmup_count = 10
+
+[generator]
+timeout_ms = 12000
+spin_wait = false
+
+[run]
+length_s = 120.0
+dropped_window_s = 10.0
+achieved_rate_tolerance = 0.01
+max_send_lag_ms = 50.0
+
+[rates]
+# 30, 50, and 90% of the calibrated capacity (61.37, 44.61, 33.27 per s).
+scenario1 = [18.4, 30.7, 55.2]
+scenario2 = [13.4, 22.3, 40.1]
+scenario3 = [10.0, 16.6, 29.9]
+
+[weights]
+# Largest sum of the two calibrated weights.
+max_sum = 10
+scenario1 = [1, 1]
+scenario2 = [1, 1]
+scenario3 = [2, 1]
+
+[images]
+per_class = 5
+
+[images.resolutions]
+small = [640, 480]
+medium = [1920, 1080]
+large = [3840, 2160]
+
+[images.mix]
+small = 0.4
+medium = 0.4
+large = 0.2
+
+# Scenario 3 only, on worker 2.
+[quota]
+cpu_percent = 50.0
+period_ms = 100
+
+[monitoring]
+sampler_interval_s = 1.0
+bottleneck_cpu_percent = 80.0
+steal_flag_percent = 1.0
+
+[seeds]
+image_set = 1
+schedule = 1
+round_order = 1
+
+# The orchestrator on plb-gen logs in to the other three VMs with this key.
+[ssh]
+user = "plb"
+key_path = "~/.ssh/plb"

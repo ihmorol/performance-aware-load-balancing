@@ -78,9 +78,14 @@ def read_ledger(results: Path) -> list[dict]:
 
 
 def ledger_state(results: Path, stage: str, round_: int) -> tuple[set[Condition], Counter]:
-    """The conditions of a round that have finished, and the attempts started for each."""
+    """The conditions of a round that have finished, and the attempts started for each.
+
+    A thrown-out run doesn't count as finished, so the next start of the round repeats it.
+    """
     rows = [row for row in read_ledger(results) if row["stage"] == stage and int(row["round"]) == round_]
-    finished = {ledger_condition(row) for row in rows if row["status"] == "finished"}
+    thrown_out = {row["run_id"] for row in rows if row["status"] == "thrown_out"}
+    finished = {ledger_condition(row) for row in rows
+                if row["status"] == "finished" and row["run_id"] not in thrown_out}
     # Every attempt gets its own run id and folder, also one cut off by Ctrl+C.
     attempts = Counter(ledger_condition(row) for row in rows if row["status"] == "started")
     return finished, attempts

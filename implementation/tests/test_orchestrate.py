@@ -221,6 +221,20 @@ def test_a_run_tried_before_a_restart_is_tried_again_at_the_end_of_the_round(tmp
     assert [condition for condition, _ in second].count(broken) == 1
 
 
+def test_a_thrown_out_run_is_repeated_when_the_round_is_started_again(tmp_path):
+    config = load_config(DEV_CONFIG)
+    first, second, third = [], [], []
+    assert run_round(config, tmp_path, 1, fake_steps(config, tmp_path, first))
+    orchestrate_main(["throw-out", "--results", str(tmp_path), "--stage", "pilot", "--run-id", "r1-s1-rr-1-a1",
+                      "--reason", "rate flag"])
+
+    assert run_round(config, tmp_path, 1, fake_steps(config, tmp_path, second))
+    assert run_round(config, tmp_path, 1, fake_steps(config, tmp_path, third))
+
+    assert second == [(Condition(1, "rr", 1.0), 2)]
+    assert third == []
+
+
 def full_main_config_text():
     """dev.toml with stage main and the keys that dev.toml leaves unset, as in test_config.py."""
     text = DEV_CONFIG.read_text(encoding="utf-8")

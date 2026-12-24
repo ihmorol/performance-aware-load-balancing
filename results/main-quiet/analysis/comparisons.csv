@@ -1,0 +1,55 @@
+scenario,rate,rule_a,rule_b,result,lower
+1,18.4,rr,wrr,no clear difference,
+1,18.4,rr,lur,no clear difference,
+1,18.4,rr,feedback,clear,rr
+1,18.4,wrr,lur,no clear difference,
+1,18.4,wrr,feedback,no clear difference,
+1,18.4,lur,feedback,clear,lur
+1,30.7,rr,wrr,no clear difference,
+1,30.7,rr,lur,no clear difference,
+1,30.7,rr,feedback,no clear difference,
+1,30.7,wrr,lur,no clear difference,
+1,30.7,wrr,feedback,no clear difference,
+1,30.7,lur,feedback,no clear difference,
+1,55.2,rr,wrr,no clear difference,
+1,55.2,rr,lur,no clear difference,
+1,55.2,rr,feedback,no clear difference,
+1,55.2,wrr,lur,no clear difference,
+1,55.2,wrr,feedback,no clear difference,
+1,55.2,lur,feedback,no clear difference,
+2,13.4,rr,wrr,no clear difference,
+2,13.4,rr,lur,no clear difference,
+2,13.4,rr,feedback,no clear difference,
+2,13.4,wrr,lur,clear,lur
+2,13.4,wrr,feedback,clear,feedback
+2,13.4,lur,feedback,no clear difference,
+2,22.3,rr,wrr,no clear difference,
+2,22.3,rr,lur,no clear difference,
+2,22.3,rr,feedback,no clear difference,
+2,22.3,wrr,lur,clear,lur
+2,22.3,wrr,feedback,no clear difference,
+2,22.3,lur,feedback,no clear difference,
+2,40.1,rr,wrr,no clear difference,
+2,40.1,rr,lur,no clear difference,
+2,40.1,rr,feedback,no clear difference,
+2,40.1,wrr,lur,no clear difference,
+2,40.1,wrr,feedback,no clear difference,
+2,40.1,lur,feedback,no clear difference,
+3,10.0,rr,wrr,clear,wrr
+3,10.0,rr,lur,clear,lur
+3,10.0,rr,feedback,clear,feedback
+3,10.0,wrr,lur,no clear difference,
+3,10.0,wrr,feedback,no clear difference,
+3,10.0,lur,feedback,clear,feedback
+3,16.6,rr,wrr,clear,wrr
+3,16.6,rr,lur,clear,lur
+3,16.6,rr,feedback,clear,feedback
+3,16.6,wrr,lur,no clear difference,
+3,16.6,wrr,feedback,no clear difference,
+3,16.6,lur,feedback,no clear difference,
+3,29.9,rr,wrr,clear,wrr
+3,29.9,rr,lur,clear,lur
+3,29.9,rr,feedback,clear,feedback
+3,29.9,wrr,lur,no clear difference,
+3,29.9,wrr,feedback,no clear difference,
+3,29.9,lur,feedback,no clear difference,
